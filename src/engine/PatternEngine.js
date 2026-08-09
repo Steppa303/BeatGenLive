@@ -18,6 +18,7 @@ import { applyGlobalSwing, applyTrackSwing } from './SwingProcessor.js';
 import { blendVelocityCurves, applyMoodToVelocityCurve, applyVelocityCurveToTrack } from './VelocityCurves.js';
 import { hashParams } from '../utils/random.js';
 import { TEMPLATE_KEYS } from '../utils/drumMap.js';
+import { getDiatonicChordIntervals } from '../utils/scales.js';
 import GenreLibrary from './GenreLibrary.js';
 
 /**
@@ -178,6 +179,7 @@ class PatternEngine {
         synth: track === 'synth' ? (raw[track] || emptyMelodic) : emptyMelodic,
       };
       const mooded = applyMood(effectiveMood, safePattern, genreWeights, seed);
+      const effectiveScale = mooded._scaleName || 'minor';
 
       // Build steps
       let trackPattern;
@@ -186,7 +188,7 @@ class PatternEngine {
       } else {
         trackPattern = buildMelodicSteps(mooded[track]);
         // Apply melodic params (octave, range, note length, chord mode)
-        trackPattern = this._applyMelodicParams(trackPattern, tp, track, bpm);
+        trackPattern = this._applyMelodicParams(trackPattern, tp, track, bpm, effectiveScale);
       }
 
       // Apply groove micro-timing from mood
@@ -231,7 +233,7 @@ class PatternEngine {
    * @param {string} track - 'bass' or 'synth'
    * @returns {Object}
    */
-  _applyMelodicParams(melodicPattern, tp, track, bpm = 120) {
+  _applyMelodicParams(melodicPattern, tp, track, bpm = 120, scaleName = 'minor') {
     const octave = tp.octave || 0;
     const rangeLow = tp.rangeLow ?? (track === 'synth' ? 48 : 28);
     const rangeHigh = tp.rangeHigh ?? (track === 'synth' ? 84 : 60);
@@ -249,7 +251,7 @@ class PatternEngine {
       return Math.max(0, Math.min(127, note));
     };
 
-    const intervals = chordMode === '2note' ? [7] : chordMode === '3note' ? [4, 7] : [];
+    const intervals = getDiatonicChordIntervals(chordMode, scaleName);
 
     let steps = melodicPattern.steps.map(step => {
       if (!step.active || step.note === 0) {

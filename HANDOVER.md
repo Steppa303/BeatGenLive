@@ -1,6 +1,58 @@
 # BeatGen — Handover & Deployment
 
-_Stand: 2026-08-08 22:20 CEST — Pattern Audit Fix (5 Engine-Fixes + Integration)_
+_Stand: 2026-08-09 22:03 CEST — Quick-Win-Phase (A1+A2+A3) abgeschlossen_
+
+---
+
+## 🎯 Phase A: Quick Wins (2026-08-09 ~21:38–22:03)
+
+**Plan-Referenz:** `IMPLEMENTATION_PLAN.md`
+**Build:** ✅ 0 Errors, `index-Bblxd0Ea.js` (422.53 KB unkomprimiert, 129.03 KB gzip)
+
+### A1 — Diatonic Chord Mode ✅
+
+**Problem:** `_applyMelodicParams()` in `PatternEngine.js` verwendete fest kodierte Intervalle: `+4` (große Terz) + `+7` (Quinte). Das waren IMMER Dur-Intervalle — auch wenn Darkness > 60 die Skala auf Minor/Phrygian schob.
+
+**Änderungen:**
+- `scales.js`: Neue Util-Funktion `getDiatonicChordIntervals(chordMode, scaleName)`
+  - 2-note: perfect 5th (+7), safe across all scales
+  - 3-note: diatonic 3rd (minor=+3, major=+4) + perfect 5th
+  - Erkennt 7-note vs pentatonic Skalen (`scale.length >= 7` → scale[2], sonst scale[1])
+- `MoodProcessor.js`: `applyDarkness()` returned jetzt `_scaleName` als Metadaten
+- `MoodProcessor.js`: `applyMood()` extrahiert `scaleName` und reicht durch
+- `PatternEngine.js`: `getDiatonicChordIntervals` importiert
+- `PatternEngine.js`: `generate()` extrahiert `effectiveScale` aus mooded, reicht an `_applyMelodicParams()`
+- `PatternEngine.js`: `_applyMelodicParams()` akzeptiert `scaleName` und ruft `getDiatonicChordIntervals()`
+
+**Ergebnis:** Minor/Phrygian/Dorian → kleine Terz (+3), Major/Lydian → große Terz (+4), Pentatonic → korrektes Intervall
+
+### A2 — Weirdness Post-Snap ✅
+
+**Problem:** `applyWeirdness()` shiftete Noten um ±3 Halbtöne — NACH dem Skalen-Snap in `applyDarkness()`. Konnte perfekt gesnappte Noten wieder aus der Skala reißen.
+
+**Lösung:** Skalen-bewusste Weirdness (Ansatz B aus dem Plan)
+
+**Änderungen:**
+- `MoodProcessor.js`: `applyWeirdness()` akzeptiert neuen `scaleName` Parameter
+- `MoodProcessor.js`: Melodische Mutationen arbeiten auf Skalen-Degrees statt Halbtönen
+  - ±1 oder ±2 Skalenstufen (gewichted: 70% ±1)
+  - Noten außerhalb der Skala → gesnappt zum nächsten Skalenton
+  - Oktav-Shift bei Scale-Wrapping automatisch
+- `MoodProcessor.js`: Drum-Mutationen bleiben unverändert (keine Tonhöhenprobleme)
+- `MoodProcessor.js`: `applyMood()` reicht `scaleName` an `applyWeirdness()`
+
+### A3 — External Clock Status Text ✅
+
+**Problem:** Disabled Play-Button in `TransportBar.jsx` zeigte kryptisches "EXT" oder "Wait" im Button. Nutzer dachten, die App sei abgestürzt.
+
+**Änderungen:**
+- `TransportBar.jsx`: Play-Button jetzt in flex-col div gewrapped
+- `TransportBar.jsx`: Status-Label UNTER dem Button wenn `transportLocked`:
+  - MIDI-Clock, wartend → `Waiting for Clock` (lila `#a855f7`)
+  - MIDI-Clock, aktiv → `Ext Clock Active` (lila)
+  - Externer Transport → `Ext Transport` (orange `#f59e0b`)
+
+---
 
 ---
 
@@ -111,7 +163,7 @@ curl -sI https://beatgen.steppa.online/assets/index-*.js
 
 | Letzter Build | Hash | Größe (gzip) |
 |---|---|---|
-| 2026-08-08 21:43 | `index-CCQRDlZb.js` | 126.79 KB |
+| 2026-08-09 21:53 | `index-Bblxd0Ea.js` | 129.03 KB |
 | 2026-08-08 20:52 | `index-BbJsskEG.js` | 126.57 KB |
 | 2026-08-08 20:28 | `index-Df_rOwN4.js` | 126.47 KB |
 | 2026-08-08 19:44 | `index-Ce6s1V5h.js` | 123.93 KB |

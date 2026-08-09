@@ -154,6 +154,31 @@ export const SYNTH_ROOTS = {
   hiphop:  48, // C3
 };
 
+/**
+ * Get diatonically correct chord intervals for a given scale.
+ * 2-note: returns perfect 5th (always safe, same across major/minor)
+ * 3-note: returns diatonic 3rd (minor=+3, major=+4) + perfect 5th
+ * @param {string} chordMode - 'off', '2note', or '3note'
+ * @param {string} scaleName - Scale name from SCALES
+ * @returns {number[]} - Semitone intervals
+ */
+export function getDiatonicChordIntervals(chordMode, scaleName) {
+  if (chordMode === 'off') return [];
+
+  const scale = SCALES[scaleName] || SCALES.minor;
+
+  if (chordMode === '2note') {
+    return [7]; // Perfect 5th — safe across all scales
+  }
+
+  // 3-note: diatonic third + perfect fifth
+  // For 7-note scales: scale[2] is the diatonic third (index 2 = 3rd scale degree)
+  // For pentatonic (5-note) scales: scale[1] is the third
+  const diatonicThird = scale.length >= 7 ? (scale[2] || 4) : (scale[1] || 3);
+
+  return [diatonicThird, 7];
+}
+
 // Genre → preferred scale mapping
 export const GENRE_SCALES = {
   techno:  ['minor', 'phrygian', 'dorian'],

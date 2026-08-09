@@ -149,6 +149,7 @@ const TransportBar = () => {
           </div>
 
           {/* Play/Stop — centered, large */}
+          <div className="flex flex-col items-center min-w-[56px]">
           <motion.button
             whileTap={transportLocked ? undefined : { scale: 0.85 }}
             onClick={transportLocked ? undefined : togglePlay}
@@ -177,6 +178,14 @@ const TransportBar = () => {
               </svg>
             )}
           </motion.button>
+          {transportLocked && (
+            <span className="text-[9px] font-medium text-center leading-tight mt-0.5" style={{ color: clockSource === 'midi' ? '#a855f7' : '#f59e0b' }}>
+              {clockSource === 'midi' 
+                ? (isExternalRunning ? 'Ext Clock Active' : 'Waiting for Clock') 
+                : 'Ext Transport'}
+            </span>
+          )}
+          </div>
 
           {/* BPM +/- quick adjust */}
           <div className="flex flex-col items-center">

@@ -182,7 +182,7 @@ function applyDarkness(patterns, darkness, genreWeights, rng) {
   // Synth: remap to scale
   const synth = remapToScale(patterns.synth, synthRoot, 48, 72);
 
-  return { ...patterns, bass, synth };
+  return { ...patterns, bass, synth, _scaleName: scaleName };
 }
 
 /**
@@ -238,12 +238,13 @@ function applyGroove(patterns, groove, rng) {
  * @param {function} rng
  * @returns {Object}
  */
-function applyWeirdness(patterns, weirdness, rng) {
+function applyWeirdness(patterns, weirdness, rng, scaleName = 'minor') {
   if (weirdness < 15) return patterns;
 
   const factor = (weirdness - 15) / 85; // 0 to 1
+  const scale = SCALES[scaleName] || SCALES.minor;
 
-  // Randomly flip drum hits
+  // Randomly flip drum hits (no pitch concern)
   const drums = {};
   for (const [inst, steps] of Object.entries(patterns.drums)) {
     drums[inst] = steps.map((v) => {
@@ -252,12 +253,30 @@ function applyWeirdness(patterns, weirdness, rng) {
     });
   }
 
-  // Random note mutations on melodic tracks
+  // Random note mutations on melodic tracks — scale-degree based
   const mutateMelodic = (track) => {
     const notes = track.notes.map((n) => {
       if (n > 0 && rng() < factor * 0.18) {
-        const shift = Math.round((rng() - 0.5) * 7); // ±3 semitones
-        return Math.max(24, Math.min(84, n + shift));
+        // Find current note's scale degree and shift within the scale
+        const semitone = n % 12;
+        const currentDegree = scale.indexOf(semitone);
+        if (currentDegree === -1) {
+          // Note not in scale — snap to nearest scale degree
+          let best = 0, bestDist = 12;
+          for (let d = 0; d < scale.length; d++) {
+            const dist = Math.min(Math.abs(semitone - scale[d]), 12 - Math.abs(semitone - scale[d]));
+            if (dist < bestDist) { bestDist = dist; best = d; }
+          }
+          const octave = Math.floor(n / 12);
+          return Math.max(24, Math.min(84, octave * 12 + scale[best]));
+        }
+        // Shift by ±1 or ±2 scale degrees (weighted toward ±1)
+        const shift = rng() < 0.35 ? -2 : rng() < 0.7 ? -1 : rng() < 0.85 ? 1 : 2;
+        const newDegree = ((currentDegree + shift) % scale.length + scale.length) % scale.length;
+        const octaveShift = Math.floor((currentDegree + shift) / scale.length);
+        const octave = Math.floor(n / 12) + octaveShift;
+        const newNote = octave * 12 + scale[newDegree];
+        return Math.max(24, Math.min(84, newNote));
       }
       return n;
     });
@@ -286,10 +305,13 @@ export function applyMood(moodParams, patterns, genreWeights, seed) {
   result = applyDensity(result, moodParams.density, rng);
   result = applyComplexity(result, moodParams.complexity, rng);
   result = applyDarkness(result, moodParams.darkness, genreWeights, rng);
+  const scaleName = result._scaleName || 'minor';
   result = applyEnergy(result, moodParams.energy, rng);
   result = applyGroove(result, moodParams.groove, rng);
-  result = applyWeirdness(result, moodParams.weirdness, rng);
+  result = applyWeirdness(result, moodParams.weirdness, rng, scaleName);
 
+  // Pass scaleName through to caller
+  if (!result._scaleName) result._scaleName = scaleName;
   return result;
 }
 
