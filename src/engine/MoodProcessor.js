@@ -15,23 +15,43 @@ import { SCALES, getScaleDegree, BASS_ROOTS, SYNTH_ROOTS, GENRE_SCALES } from '.
 import { getDominantGenre } from './GenreMixer.js';
 
 /**
+ * Calculate mood effect factor with a neutral dead zone.
+ * At neutral (40-60 by default), returns 0 = no effect.
+ * Outside neutral: scales linearly from 0 to 1.0 toward extremes.
+ * @param {number} value - Mood parameter (0-100)
+ * @param {number} neutralMin - Lower bound of neutral zone
+ * @param {number} neutralMax - Upper bound of neutral zone
+ * @returns {number} - 0.0 (neutral) to 1.0 (extreme)
+ */
+export function moodFactor(value, neutralMin = 40, neutralMax = 60) {
+  if (value >= neutralMin && value <= neutralMax) return 0;
+  if (value < neutralMin) return (neutralMin - value) / neutralMin;
+  return (value - neutralMax) / (100 - neutralMax);
+}
+
+/**
  * Apply density scaling — thin out or fill in notes
+ * Neutral zone: 35-65 (no effect at center)
  * @param {Object} patterns - { drums, bass, synth }
  * @param {number} density - 0-100
  * @param {function} rng
  * @returns {Object} - Modified patterns
  */
 function applyDensity(patterns, density, rng) {
-  const factor = density / 100; // 0.0 to 1.0
+  const factor = moodFactor(density, 35, 65);
+  if (factor === 0) return patterns;
+
+  const isAdding = density > 65; // density above neutral = add hits
+  const isThinning = density < 35; // density below neutral = thin out
 
   // Drums: remove some hits if density is low, add ghost hits if high
   const drums = {};
   for (const [inst, steps] of Object.entries(patterns.drums)) {
     drums[inst] = steps.map((active, i) => {
-      if (active === 0 && density > 70 && rng() < (density - 70) / 150) {
+      if (active === 0 && isAdding && rng() < factor * 0.35) {
         return 1; // Ghost hit at high density
       }
-      if (active === 1 && density < 30 && rng() > factor + 0.3) {
+      if (active === 1 && isThinning && rng() < factor * 0.6) {
         return 0; // Thin out at low density
       }
       return active;
@@ -41,17 +61,17 @@ function applyDensity(patterns, density, rng) {
   // Bass & Synth: scale gate probability
   const applyMelodicDensity = (track) => ({
     notes: track.notes.map((n, i) => {
-      if (n === 0 && density > 65 && rng() < (density - 65) / 100) {
+      if (n === 0 && isAdding && rng() < factor * 0.25) {
         return track.notes[Math.max(0, i - 1)] || n; // Repeat nearby note
       }
-      if (n > 0 && density < 25 && rng() > factor + 0.4) {
+      if (n > 0 && isThinning && rng() < factor * 0.5) {
         return 0;
       }
       return n;
     }),
     gate: track.gate.map((g, i) => {
-      if (g === 0 && density > 65 && rng() < (density - 65) / 100) return 1;
-      if (g === 1 && density < 25 && rng() > factor + 0.4) return 0;
+      if (g === 0 && isAdding && rng() < factor * 0.25) return 1;
+      if (g === 1 && isThinning && rng() < factor * 0.5) return 0;
       return g;
     }),
   });
@@ -65,49 +85,51 @@ function applyDensity(patterns, density, rng) {
 
 /**
  * Apply complexity — add ghost notes, polyrhythmic elements
+ * Neutral zone: 40-60 (no effect at center)
  * @param {Object} patterns
  * @param {number} complexity - 0-100
  * @param {function} rng
  * @returns {Object}
  */
 function applyComplexity(patterns, complexity, rng) {
-  if (complexity < 20) return patterns;
+  const factor = moodFactor(complexity, 40, 60);
+  if (factor === 0) return patterns;
 
-  const intensity = (complexity - 20) / 80; // 0 to 1
+  const growing = complexity > 60; // above neutral zone
 
   const drums = { ...patterns.drums };
 
-  // Add ghost snares at medium-high complexity
-  if (complexity > 40) {
+  // Add ghost snares at higher complexity
+  if (growing) {
     drums.snare = drums.snare.map((v, i) => {
-      if (v === 0 && rng() < intensity * 0.25) return 1; // ghost snare
+      if (v === 0 && rng() < factor * 0.3) return 1; // ghost snare
       return v;
     });
   }
 
   // Add offbeat kicks (polyrhythm feel) at high complexity
-  if (complexity > 60) {
+  if (factor > 0.4) {
     drums.kick = drums.kick.map((v, i) => {
-      if (v === 0 && i % 2 === 1 && rng() < intensity * 0.15) return 1;
+      if (v === 0 && i % 2 === 1 && rng() < factor * 0.2) return 1;
       return v;
     });
   }
 
   // Add extra hihat variations
-  if (complexity > 50) {
+  if (factor > 0.2) {
     drums.chh = drums.chh.map((v, i) => {
-      if (v === 0 && rng() < intensity * 0.2) return 1;
+      if (v === 0 && rng() < factor * 0.25) return 1;
       return v;
     });
   }
 
   // Melodic complexity: add passing tones
   const addPassingTones = (track) => {
-    if (complexity < 45) return track;
+    if (!growing || factor < 0.2) return track;
     const notes = [...track.notes];
     const gate = [...track.gate];
     for (let i = 0; i < 16; i++) {
-      if (gate[i] === 0 && rng() < intensity * 0.15) {
+      if (gate[i] === 0 && rng() < factor * 0.2) {
         // Find nearby active note and add a neighbor
         const nearby = notes[(i + 15) % 16] || notes[(i + 1) % 16] || 60;
         notes[i] = nearby + (rng() > 0.5 ? 1 : -1);
@@ -210,22 +232,25 @@ function applyEnergy(patterns, energy, rng) {
 
 /**
  * Apply groove — compute micro-timing offsets per step
+ * Neutral zone: 45-55 (no micro-timing at center)
  * @param {Object} patterns
  * @param {number} groove - 0-100
  * @param {function} rng
  * @returns {Object} - Patterns with _timingOffsets added
  */
 function applyGroove(patterns, groove, rng) {
-  if (groove < 10) return { ...patterns, _timingOffsets: new Array(16).fill(0) };
+  const factor = moodFactor(groove, 45, 55);
+  if (factor === 0) {
+    return { ...patterns, _timingOffsets: new Array(16).fill(0) };
+  }
 
-  const intensity = groove / 100;
   const offsets = [];
   for (let i = 0; i < 16; i++) {
     // More offset on offbeats (odd steps)
     const isOffbeat = i % 2 === 1;
     const base = isOffbeat ? 1.0 : 0.3;
     const jitter = (rng() - 0.5) * 0.5;
-    offsets.push(Math.round((base + jitter) * intensity * 15)); // ±15ms max
+    offsets.push(Math.round((base + jitter) * factor * 15)); // ±15ms max at full factor
   }
 
   return { ...patterns, _timingOffsets: offsets };
@@ -233,22 +258,23 @@ function applyGroove(patterns, groove, rng) {
 
 /**
  * Apply weirdness — random mutations
+ * Neutral zone: 40-60 (no random mutations at center)
  * @param {Object} patterns
  * @param {number} weirdness - 0-100
  * @param {function} rng
  * @returns {Object}
  */
 function applyWeirdness(patterns, weirdness, rng, scaleName = 'minor') {
-  if (weirdness < 15) return patterns;
+  const factor = moodFactor(weirdness, 40, 60);
+  if (factor === 0) return patterns;
 
-  const factor = (weirdness - 15) / 85; // 0 to 1
   const scale = SCALES[scaleName] || SCALES.minor;
 
   // Randomly flip drum hits (no pitch concern)
   const drums = {};
   for (const [inst, steps] of Object.entries(patterns.drums)) {
     drums[inst] = steps.map((v) => {
-      if (rng() < factor * 0.12) return v === 1 ? 0 : 1;
+      if (rng() < factor * 0.14) return v === 1 ? 0 : 1;
       return v;
     });
   }
@@ -256,7 +282,7 @@ function applyWeirdness(patterns, weirdness, rng, scaleName = 'minor') {
   // Random note mutations on melodic tracks — scale-degree based
   const mutateMelodic = (track) => {
     const notes = track.notes.map((n) => {
-      if (n > 0 && rng() < factor * 0.18) {
+      if (n > 0 && rng() < factor * 0.22) {
         // Find current note's scale degree and shift within the scale
         const semitone = n % 12;
         const currentDegree = scale.indexOf(semitone);
@@ -315,4 +341,4 @@ export function applyMood(moodParams, patterns, genreWeights, seed) {
   return result;
 }
 
-export default { applyMood };
+export default { applyMood, moodFactor };

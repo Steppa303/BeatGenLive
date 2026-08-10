@@ -219,10 +219,24 @@ class PatternEngine {
 
     // 4. Build and apply per-track velocity curves
     const normalizedWeights = normalizeWeights(genreWeights);
+
+    // Check if only one genre is active (all others weight=0)
+    const activeGenres = Object.entries(genreWeights).filter(([, w]) => w > 0);
+    const isSingleGenre = activeGenres.length === 1 && activeGenres[0][1] > 0;
+    const singleGenreKey = isSingleGenre ? activeGenres[0][0] : null;
+
     const baseCurve = blendVelocityCurves(normalizedWeights);
     const nextPattern = {};
     for (const track of ['drums', 'bass', 'synth']) {
-      const trackVelocityCurve = applyMoodToVelocityCurve(baseCurve, effectiveMoods[track] || moodParams, seed + track.length * 100);
+      let trackVelocityCurve;
+      if (isSingleGenre && singleGenreKey) {
+        // Pure single-genre: use the genre's velocity curve directly, no mood modification
+        const genreCurve = GenreLibrary[singleGenreKey]?.velocityCurve;
+        trackVelocityCurve = genreCurve || baseCurve;
+      } else {
+        // Multi-genre blend: apply mood to the blended curve
+        trackVelocityCurve = applyMoodToVelocityCurve(baseCurve, effectiveMoods[track] || moodParams, seed + track.length * 100);
+      }
       nextPattern[track] = applyVelocityCurveToTrack(pattern[track], trackVelocityCurve);
 
       // Apply velocity to polyphonic drum notes[] if present

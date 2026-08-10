@@ -11,6 +11,7 @@
 import GenreLibrary from './GenreLibrary.js';
 import { getDominantGenre } from './GenreMixer.js';
 import { seededRandom } from '../utils/random.js';
+import { moodFactor } from './MoodProcessor.js';
 
 /**
  * Get the base velocity curve from the dominant genre
@@ -47,7 +48,8 @@ export function blendVelocityCurves(genreWeights) {
 }
 
 /**
- * Modify velocity curve based on mood parameters
+ * Modify velocity curve based on mood parameters.
+ * Mood effects only apply when parameter is outside neutral zone (40-60).
  * @param {number[]} baseCurve - 16-step base velocities
  * @param {Object} mood - { energy, complexity, darkness }
  * @param {number} seed
@@ -55,9 +57,9 @@ export function blendVelocityCurves(genreWeights) {
  */
 export function applyMoodToVelocityCurve(baseCurve, mood, seed) {
   const rng = seededRandom(seed + 42);
-  const energy = mood.energy / 100;
-  const complexity = mood.complexity / 100;
-  const darkness = mood.darkness / 100;
+  const energyFactor = moodFactor(mood.energy, 40, 60);
+  const complexityFactor = moodFactor(mood.complexity, 40, 60);
+  const darknessFactor = moodFactor(mood.darkness, 40, 60);
 
   return baseCurve.map((v, i) => {
     if (v === 0) return 0; // Don't modify inactive steps
@@ -65,16 +67,23 @@ export function applyMoodToVelocityCurve(baseCurve, mood, seed) {
     let vel = v;
 
     // Energy: scale range (low energy = compressed, high = expanded)
-    const midpoint = 80;
-    const energyScale = 0.5 + energy * 0.8; // 0.5 to 1.3
-    vel = Math.round(midpoint + (vel - midpoint) * energyScale);
+    // Only apply when energy is outside neutral zone
+    if (energyFactor !== 0) {
+      const midpoint = 80;
+      const energyScale = 0.5 + (0.5 + energyFactor * 0.5) * 1.2; // 0.5–1.3 range
+      vel = Math.round(midpoint + (vel - midpoint) * energyScale);
+    }
 
     // Darkness: push toward lower velocities
-    vel = Math.round(vel * (1 - darkness * 0.3));
+    if (darknessFactor !== 0) {
+      vel = Math.round(vel * (1 - darknessFactor * 0.3));
+    }
 
-    // Complexity: add velocity variation
-    const jitter = Math.round((rng() - 0.5) * complexity * 40);
-    vel += jitter;
+    // Complexity: add velocity variation (jitter)
+    if (complexityFactor !== 0) {
+      const jitter = Math.round((rng() - 0.5) * complexityFactor * 40);
+      vel += jitter;
+    }
 
     return Math.max(20, Math.min(127, vel));
   });
