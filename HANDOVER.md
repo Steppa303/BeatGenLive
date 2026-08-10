@@ -1,6 +1,96 @@
 # BeatGen — Handover & Deployment
 
-_Stand: 2026-08-10 10:58 CEST — Phase C (Engine V2: Poly-Drums, Mood-Neutralität, Velocity-Fix, QoL) abgeschlossen_
+_Stand: 2026-08-10 14:42 CEST — Phase D (Drum Polyphonie & Mixing Fix) abgeschlossen_
+
+---
+
+## 🎯 Phase D: Drum Polyphonie & Mixing Fix (2026-08-10 11:37–11:41)
+
+**Plan-Referenz:** `PLAN_PHASE_D.md`
+**Build:** ✅ 0 Errors, `index-Clx9o-rQ.js` (440 KB unkomprimiert, 134 KB gzip)
+**Diff:** Phase C → Phase D: 2 Dateien, ~80 Lines geändert
+
+### Root Cause (warum Drums scheiße klangen)
+1. Phase C war nie deployed — Server lief auf Phase B ohne `step.notes[]`
+2. Alle Drum-Instrumente eines Steps teilten die gleiche Velocity → Brei
+3. Drum-Weights (0–200%) steuerten nur Probability (an/aus), keine Lautstärke
+4. CHH-Weight-Defaults waren 100–110 → Hihat übertönte Kick
+
+### D1: Phase C deployen ✅
+- Phase C Code (polyphone Drums, Mood-Neutralität, QoL) auf Server gebracht
+- Vorher: `index-BsxQo2Z6.js` (Phase B) → Nachher: `index-Dqr33eKU.js` (Phase C)
+
+### D2: Per-Instrument Velocity Scaling ✅
+
+**Datei:** `PatternEngine.js` — Neue Konstante `DRUM_VELOCITY_SCALE` + `velocityScale` in `buildDrumSteps()`
+
+```javascript
+const DRUM_VELOCITY_SCALE = {
+  kick: 1.00,   snare: 0.95,  loTom: 0.75,  midTom: 0.70,  hiTom: 0.65,
+  rim: 0.65,    clap: 0.85,   chh: 0.55,     ohh: 0.50,     crash: 0.72,
+  ride: 0.60,
+};
+```
+
+- `buildDrumSteps()` speichert `velocityScale` pro Drum-Instrument im `notes[]` Array
+- `PatternEngine.generate()` Schritt 4: `velocity = stepVel × velocityScale`
+- Ergebnis: Techno Step 0 → Kick≈110, CHH≈60, Crash≈79, Ride≈66 — Kick dominiert klar
+
+### D3: Drum-Weight als Velocity-Multiplikator ✅
+
+**Datei:** `PatternEngine.js` — Velocity-Applikation in `generate()` Schritt 4
+
+```javascript
+const instrWeight = (dw[`${dn.instrument}Weight`] ?? 100) / 100;  // 0.0–2.0
+const scaleVel = dn.velocityScale || 0.7;
+const finalVel = Math.round(baseVel * scaleVel * instrWeight);
+const velocity = step.active ? Math.max(1, Math.min(127, finalVel)) : 0;
+```
+
+- Weight-Slider (0–200%) steuern jetzt **sowohl** Probability (an/aus) **als auch** Velocity
+- Weight=100 → normale Velocity, Weight=50 → halbe Velocity, Weight=0 → Instrument stumm
+- Weight=200 → Velocity×2.0 (gecappt auf 127)
+- Keine Änderung an `GenreMixer.js` — Probability-Filter bleibt unverändert
+
+### D4: Default-Drum-Weights angepasst ✅
+
+**Datei:** `GenreLibrary.js` — `GENRE_DEFAULTS` aller 6 Genres
+
+| Genre | chhWeight | ohhWeight | crashWeight | rideWeight |
+|-------|-----------|-----------|-------------|------------|
+| Techno | 110→**65** | 50→**45** | 20→**25** | 40→**45** |
+| House | 110→**65** | 50→**45** | 20→**25** | 30→**35** |
+| Acid | 100→**60** | 40 (—) | 30 (—) | 20→**25** |
+| Trance | 100→**65** | 70→**60** | 40→**35** | 30→**35** |
+| DnB | 100→**65** | 60→**55** | 50→**45** | 20→**30** |
+| HipHop | 100→**65** | 40 (—) | 15→**20** | 20→**25** |
+
+**Regel:** Kein Hihat-Default > 65. Velocity-Scaling (D2) ist der strukturelle Fix, Default-Weights sind der Feinschliff.
+
+### Datenfluss (nach Phase D)
+
+```
+GenreMixer.mixDrumPattern()
+  ├─ drumWeights[inst] / 100 → Probability-Filter (an/aus)
+  └─ → rawDrums[inst][i] = 0 oder 1
+
+buildDrumSteps(rawDrums)
+  ├─ Alle aktiven Instrumente pro Step → notes[]
+  └─ velocityScale aus DRUM_VELOCITY_SCALE[instrument]
+
+PatternEngine.generate() — Schritt 4 (Velocity)
+  ├─ trackVelocityCurve[i] = Basis-Velocity pro Step
+  ├─ × velocityScale           (D2: Per-Instrument Scale)
+  ├─ × drumWeights[inst] / 100 (D3: User-Weight als Velocity-Multiplikator)
+  └─ → finalVel, gecappt auf 1–127
+
+MidiMapper.mapPattern()
+  ├─ step.notes[] → pro Drum-Instrument ein NoteOn/Off
+  └─ scaleVelocity() pro Note (Track-Volume)
+```
+
+### Erfolgskriterium ✅
+> Techno 100%, alle Moods auf 50, alle Drum-Weights auf 100 → Four-on-the-floor Kick SOFORT und KLAR hörbar, CHH tickert dezent, Crash/Ride als Akzente wahrnehmbar. Kein Instrument übertönt die Kick. User muss NICHTS anpassen.
 
 ---
 
@@ -400,6 +490,7 @@ if (isSingleGenre) {
 
 | Build | Hash | Größe (gzip) | Diff |
 |-------|------|-------------|------|
+| 2026-08-10 11:41 | `index-Clx9o-rQ.js` | 134 KB | Phase D (Drum Mix Fix) |
 | 2026-08-10 10:31 | `index-Dqr33eKU.js` | 440 KB (unkomp) | Phase C (Engine V2) |
 | 2026-08-09 22:33 | `index-BsxQo2Z6.js` | 132.51 KB | Phase B (CC Automation) |
 | 2026-08-09 21:53 | `index-Bblxd0Ea.js` | 129.03 KB | Phase A (Quick Wins) |
@@ -616,7 +707,7 @@ curl -sI https://beatgen.steppa.online/assets/index-*.js
 6. **Drum-Weights > 100%** — ✅ Gefixt (Pattern Audit). Range 0–200%, >100% fügt Ghost-Hits hinzu (30% Chance pro zusätzlichem Prozentpunkt über 100).
 7. **CC Automation — Disabled by Default** — Kein Einfluss auf bestehende Funktionalität. CC-Events werden nur gesendet wenn Master-Toggle aktiviert + mindestens 1 LFO konfiguriert.
 8. **CC Automation — Phase Reset** — LFOs resetten bei Transport Start/Stop/Continue. Bei Free-Run-LFOs kann das zu hörbaren Sprüngen führen (gewollt: Transport-Reset = Alles zurück auf Anfang).
-9. **Polyphone Drums — Velocity pro Instrument** — `step.notes[].velocity` wird von `trackVelocityCurve[i]` abgeleitet (gemeinsame Velocity pro Step). Einzelne Drum-Instrumente können keine individuelle Velocity haben (z.B. Kick=127, CHH=90). Die Velocity-Curve wird auf ALLE Drums eines Steps gleich angewandt.
+9. **Drum-Velocity pro Instrument** — ✅ Gefixt (Phase D). `DRUM_VELOCITY_SCALE` gibt jedem Instrument eine eigene Velocity-Gewichtung (Kick=1.0, CHH=0.55, etc.). Drum-Weights (0-200%) steuern zusätzlich Velocity. Kein Instrument teilt mehr die Velocity anderer Instrumente auf demselben Step.
 10. **Mood-Neutralität** — Bei exakt 50 sind alle Mood-Effekte inaktiv. Das betrifft auch Complexity-Extras wie Ghost-Snares. Wenn Complexity=50 → KEINE Ghost-Snares (vor Engine V2 gab es welche). Ist by Design, nicht Bug.
 11. **Single-Genre Velocity** — Nur ein Genre aktiv + Moods auf 50 → Template-Velocity 1:1, kein Jitter, keine Dämpfung. Bei Multi-Genre-Blend wird `moodFactor()` trotzdem angewendet (auch bei Moods=50).
 

@@ -1,7 +1,9 @@
 # BeatGen — Implementation Plan
 
-*Erstellt: 09.08.2026*
+*Erstellt: 09.08.2026 — Letztes Update: 10.08.2026*
 *Basis: AUDIT.md + Code-Review der kompletten Engine/UI*
+
+**Status:** ✅ Phase A–D komplett (A1–A3, B1–B6, C1–C4, D1–D4). Alle Phasen deployt auf `beatgen.steppa.online`. Details: `HANDOVER.md`.
 
 ---
 
@@ -535,29 +537,40 @@ Neues Component: `CCAutomationPanel.jsx`
 
 ## Teil C: Implementierungs-Reihenfolge
 
-| Phase | Task | Aufwand | Prio |
-|-------|------|---------|------|
-| 🔴 **A1** | Diatonic Chord Mode | ~30 Min | ⚠️ Kritisch |
-| 🔴 **A2** | Weirdness Post-Snap | ~15 Min | ⚠️ Kritisch |
-| 🟢 **A3** | External Clock Status | ~10 Min | Low |
-| 🔵 **B1** | CCAutomationEngine (Core) | ~60 Min | Feature |
-| 🔵 **B2** | MidiMapper CC-Integration | ~15 Min | Feature |
-| 🔵 **B3** | MidiScheduler CC-Support | ~15 Min | Feature |
-| 🔵 **B4** | Store CC-Slices | ~20 Min | Feature |
-| 🔵 **B5** | App.jsx Integration | ~20 Min | Feature |
-| 🔵 **B6** | UI Panel | ~90 Min | Feature |
+| Phase | Task | Aufwand | Prio | Status |
+|-------|------|---------|------|--------|
+| 🔴 **A1** | Diatonic Chord Mode | ~30 Min | ⚠️ Kritisch | ✅ Done |
+| 🔴 **A2** | Weirdness Post-Snap | ~15 Min | ⚠️ Kritisch | ✅ Done |
+| 🟢 **A3** | External Clock Status | ~10 Min | Low | ✅ Done |
+| 🔵 **B1** | CCAutomationEngine (Core) | ~60 Min | Feature | ✅ Done |
+| 🔵 **B2** | MidiMapper CC-Integration | ~15 Min | Feature | ✅ Done |
+| 🔵 **B3** | MidiScheduler CC-Support | ~15 Min | Feature | ✅ Done |
+| 🔵 **B4** | Store CC-Slices | ~20 Min | Feature | ✅ Done |
+| 🔵 **B5** | App.jsx Integration | ~20 Min | Feature | ✅ Done |
+| 🔵 **B6** | UI Panel | ~90 Min | Feature | ✅ Done |
+| 🟣 **D1** | Deploy Phase C | ~5 Min | ⚠️ Kritisch | ✅ Done |
+| 🟣 **D2** | Velocity Scaling | ~30 Min | ⚠️ Kritisch | ✅ Done |
+| 🟣 **D3** | Weight als Velocity | ~20 Min | ⚠️ Kritisch | ✅ Done |
+| 🟣 **D4** | Default-Weights | ~10 Min | Low | ✅ Done |
 
-**Gesamt Quick Wins:** ~55 Minuten
-**Gesamt CC Automation:** ~3.5 Stunden
+**Gesamt Quick Wins:** ~55 Minuten ✅
+**Gesamt CC Automation:** ~3.5 Stunden ✅
+**Gesamt Drum Mix Fix (Phase D):** ~65 Minuten ✅
+**Gesamt alle Phasen:** ~5.5 Stunden ✅
 
 ---
 
 ## Teil D: Offene Diskussionspunkte
 
-1. **Key/Scale Lock (AUDIT #3):** Eigenständiges Feature, braucht UI-Design + Store + Engine-Änderung. Sollte nach den Quick Wins geplant werden.
+1. **Key/Scale Lock (AUDIT #3):** Eigenständiges Feature, braucht UI-Design + Store + Engine-Änderung. ⚠️ In Planung.
 
-2. **Noten-Mittelwert (AUDIT #2.2):** Ich bleibe bei meiner Einschätzung — das Averaging IST der Hybrid-Mix und wurde in Section 2.1 des Audits explizit gelobt. Winner-takes-all würde die "organischen Hybrid-Riffs" killen. Nicht ändern.
+2. **Noten-Mittelwert (AUDIT #2.2):** ❌ Absichtlich so gelassen — das Averaging IST der Hybrid-Mix.
 
-3. **Hardcodierte Root-Noten (AUDIT #2.2):** Wird durch Key/Scale Lock obsolet. Erst dann anfassen.
+3. **Breakdown Button (AUDIT #5):** Gute Idee, für spätere Performance-Features-Runde.
 
-4. **Breakdown Button (AUDIT #5):** Gute Idee, aber gehört in eine separate "Performance Features"-Runde mit Snapshot Morphing.
+### Abgeschlossene Punkte
+- ✅ **Chord Mode (AUDIT #2.2):** Phase A1 — diatonische Intervalle aus der Skala
+- ✅ **Weirdness (AUDIT #2.2):** Phase A2 — skalen-bewusste Mutationen
+- ✅ **External Clock UI (AUDIT #1.2):** Phase A3 — Status-Label unter Play-Button
+- ✅ **CC Automation (AUDIT #3.2):** Phase B1–B6 — LFO-System mit 7 Waveforms
+- ✅ **Polyphone Drums + Mix (AUDIT):** Phase C+D — step.notes[], Velocity-Scaling, Weight→Velocity

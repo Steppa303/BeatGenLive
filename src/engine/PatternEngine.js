@@ -28,6 +28,23 @@ import GenreLibrary from './GenreLibrary.js';
  * @param {Object} rawDrums - { kick: [], snare: [], loTom: [], midTom: [], hiTom: [], rim: [], clap: [], chh: [], ohh: [], crash: [], ride: [] }
  * @returns {{ steps: Object[] }} - 16 steps with { active, note, velocity, timing, notes }
  */
+// Per-instrument velocity scaling to prevent drum mix muddiness.
+// Kick dominates at 100%, hihats/perc are scaled down so they don't
+// drown out the kick when played polyphonically on the same step.
+const DRUM_VELOCITY_SCALE = {
+  kick: 1.00,
+  snare: 0.95,
+  loTom: 0.75,
+  midTom: 0.70,
+  hiTom: 0.65,
+  rim: 0.65,
+  clap: 0.85,
+  chh: 0.55,
+  ohh: 0.50,
+  crash: 0.72,
+  ride: 0.60,
+};
+
 function buildDrumSteps(rawDrums) {
   const noteMap = {
     kick: TEMPLATE_KEYS.kick,
@@ -52,6 +69,7 @@ function buildDrumSteps(rawDrums) {
         activeNotes.push({
           note: noteMap[instrument],
           instrument,
+          velocityScale: DRUM_VELOCITY_SCALE[instrument] || 0.7,
         });
       }
     }
@@ -246,12 +264,19 @@ class PatternEngine {
           steps: nextPattern[track].steps.map((step, i) => {
             if (!step.notes || step.notes.length === 0) return step;
             const stepVel = trackVelocityCurve[i] || 80;
+            const dw = trackParams?.drums || {};
             return {
               ...step,
-              notes: step.notes.map(dn => ({
-                ...dn,
-                velocity: step.active ? stepVel : 0,
-              })),
+              notes: step.notes.map(dn => {
+                const baseVel = step.active ? stepVel : 0;
+                const instrWeight = (dw[`${dn.instrument}Weight`] ?? 100) / 100;  // 0.0–2.0
+                const scaleVel = dn.velocityScale || 0.7;
+                const finalVel = Math.round(baseVel * scaleVel * instrWeight);
+                return {
+                  ...dn,
+                  velocity: step.active ? Math.max(1, Math.min(127, finalVel)) : 0,
+                };
+              }),
             };
           }),
         };

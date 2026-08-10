@@ -1,8 +1,12 @@
 # BeatGen — Audit & Evaluation
 
-*Datum: [Current Date]*
+*Letzte Aktualisierung: 2026-08-10 (Phase D deployed)*
+
+✅ = Gefixt | ⚠️ = In Planung | ❌ = Noch offen
 
 Dieses Dokument fasst die Ergebnisse der Prüfung der Usability, UI/UX, Funktionalität und der Generierungslogik (Pattern-Engine) von BeatGen in Bezug auf die intendierte Nutzung als "prozeduraler Echtzeit-MIDI-Pattern-Generator" zusammen.
+
+**Phase D (2026-08-10):** Drum-Mix vollständig überarbeitet. Velocity-Scaling pro Instrument, Drum-Weights steuern jetzt Velocity (nicht nur Probability), Default-Weights angepasst. Kick dominiert out-of-the-box. Details: `HANDOVER.md` → Phase D.
 
 ## 1. Usability, UI und UX
 
@@ -19,7 +23,7 @@ Dieses Dokument fasst die Ergebnisse der Prüfung der Usability, UI/UX, Funktion
 ### 1.2 Verbesserungsvorschläge (UI/UX)
 * **Discoverability des "Auto/Inherit" Features**: Dass ein Doppelklick auf einen Track-Knob diesen wieder in den "Auto"-Modus versetzt (Global erbt), ist extrem nützlich, aber vielleicht nicht sofort intuitiv. Ein kleines Info-Icon (Tooltip) oder ein winziger "Reset"-Button neben dem Knob könnte helfen.
 * **Visuelle Korrelation zwischen Genre-Mix und Pattern**: Derzeit sieht man nicht, welche *konkreten* Steps gerade durch welches Genre beigesteuert wurden. Eine optionale farbliche Kodierung der aufleuchtenden Steps in der LED-Leiste entsprechend der dominantesten Genre-Farbe könnte ein spaßiges Feature sein.
-* **Play-Button Status bei "External Clock"**: Zwar ist der Play-Button bei MIDI-Sync (External Clock) deaktiviert, allerdings könnte der Tooltip ("Waiting for Clock" / "External Transport Active") prominenter als Text im UI (z. B. auf oder direkt neben dem Button) stehen, da Nutzer bei "disabled" Buttons oft denken, die App sei abgestürzt.
+* **Play-Button Status bei "External Clock"**: ✅ Gefixt (Phase A3). Status-Label unter dem Play-Button mit klarem Text: "Waiting for Clock" (lila), "Ext Clock Active" (lila), "Ext Transport" (orange).
 * **Erreichbarkeit der Mute/Solo Buttons**: Im Live-Einsatz sind Mute/Solo extrem wichtig. Diese könnten auf mobilen Geräten im zugeklappten Track-Header noch etwas breiter/größer gestaltet werden, um Fehlklicks ("Fat-Finger-Problem") zu vermeiden.
 
 ---
@@ -38,14 +42,10 @@ Die Engine basiert auf einer Pipeline-Architektur: `GenreMixer` -> `MoodProcesso
 * **Echte Gate-Time**: Die korrekte Berechnung von Legato/Staccato in ms anstelle von aneinandergereihten Steps erlaubt expressivere Basslines und Chords.
 
 ### 2.2 Schwächen & Optimierungspotenzial in der Logik
-* **Akkordbildung (`Chord Mode`)**:
-  * Die Intervalle im `Chord Mode` (2-Note: +7, 3-Note: +4, +7) sind absolut festgelegt (Major 3rd, Perfect 5th). Das führt bei dunklen Skalen (Minor/Phrygian) dazu, dass der Synthesizer dur-artige Akkorde (+4 Halbtöne) über einer moll-artigen Bassline spielt, was dissonant klingen kann. *Vorschlag: Der `Chord Mode` sollte sich der aktuellen Skala (durch Darkness bestimmt) anpassen und skalen-eigene Terzen (diatonisch, also +3 oder +4 je nach Stufe) berechnen.*
-* **Noten-Mittelwert-Bildung beim Mixen (`mixMelodicStep`)**:
-  * Es wird ein simpler Durchschnittswert (`Math.round(weightedNote / totalWeight)`) der MIDI-Noten über alle aktiven Genres gebildet. Zwar wird die Note später im `MoodProcessor` (`applyDarkness`) auf die Skala gezwungen ("clamped" / "snapped"), aber der Zwischenschritt kann zu unvorhersehbaren Melodiesprüngen führen, wenn z. B. Hip-Hop (tiefe Note) mit Trance (hohe Note) gemischt wird. *Vorschlag: Ein gewichteter "Winner-takes-all" pro Step für die Melodie (welches Genre steuert *diesen* Step bei?) ist oft musikalischer als das Rechnen eines Mittelwerts der Tonhöhe.*
-* **Fest codierte Root-Noten**:
-  * In `applyDarkness` werden `bassRoot` und `synthRoot` stark durch das dominierende Genre (`getDominantGenre(genreWeights)`) diktiert. Das schränkt die Freiheit ein, z.B. einen Trance-Synth in C zu spielen, wenn der Mix plötzlich leicht in Richtung House (z.B. in G) kippt, was einen unmotivierten Tonartwechsel provozieren könnte.
-* **Weirdness-Mutation**:
-  * `applyWeirdness` shiftet Noten zufällig um ±3 Halbtöne (`Math.round((rng() - 0.5) * 7)`). Da dies nach dem Skalen-Snap passiert, können tonartfremde Noten entstehen. (Manche finden genau das "weird", aber es kann live manchmal eher "falsch" als "komplex" klingen).
+* **Akkordbildung (`Chord Mode`)**: ✅ Gefixt (Phase A1). `getDiatonicChordIntervals()` in `scales.js` — diatonische Terzen aus der Skala: Major→+4, Minor/Phrygian→+3, Pentatonik korrekt erkannt.
+* **Noten-Mittelwert-Bildung beim Mixen (`mixMelodicStep`)**: ❌ Absichtlich so gelassen. Winner-takes-all würde die organischen Hybrid-Riffs killen. Das Averaging IST der Hybrid-Mix — wurde im Audit Positiv-Sektion 2.1 gelobt.
+* **Fest codierte Root-Noten**: ❌ Wird durch Key/Scale Lock (geplantes Feature) obsolet. Erst dann anfassen.
+* **Weirdness-Mutation**: ✅ Gefixt (Phase A2). Skalen-bewusste Weirdness: Mutationen arbeiten auf Skalen-Degrees (±1 oder ±2 Stufen) statt Halbtönen. Keine tonartfremden Noten mehr.
 
 ---
 
