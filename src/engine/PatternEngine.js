@@ -23,13 +23,12 @@ import GenreLibrary from './GenreLibrary.js';
 
 /**
  * Convert raw drum patterns (all 11 instruments) into unified drum steps with MIDI note numbers.
- * Priority order: kick > snare > toms (hi→lo) > ride > crash > ohh > chh > rim > clap
- * This produces one primary drum hit per step (last active instrument in priority wins).
+ * Polyphonic: ALL active instruments per step are collected in step.notes[].
+ * step.note = first active instrument (backward compat), step.active = any instrument active.
  * @param {Object} rawDrums - { kick: [], snare: [], loTom: [], midTom: [], hiTom: [], rim: [], clap: [], chh: [], ohh: [], crash: [], ride: [] }
- * @returns {{ steps: Object[] }} - 16 steps with { active, note, velocity, timing }
+ * @returns {{ steps: Object[] }} - 16 steps with { active, note, velocity, timing, notes }
  */
 function buildDrumSteps(rawDrums) {
-  const drumPriority = ['kick', 'snare', 'hiTom', 'midTom', 'loTom', 'ride', 'crash', 'ohh', 'chh', 'rim', 'clap'];
   const noteMap = {
     kick: TEMPLATE_KEYS.kick,
     snare: TEMPLATE_KEYS.snare,
@@ -43,20 +42,25 @@ function buildDrumSteps(rawDrums) {
     crash: TEMPLATE_KEYS.crash,
     ride: TEMPLATE_KEYS.ride,
   };
+  const instruments = Object.keys(noteMap);
   const steps = [];
   for (let i = 0; i < 16; i++) {
-    let note = 0;
-    let active = false;
-    // Check instruments in priority order, pick first hit
-    for (const instrument of drumPriority) {
+    // Collect ALL active drum instruments for this step
+    const activeNotes = [];
+    for (const instrument of instruments) {
       if (rawDrums[instrument]?.[i]) {
-        note = noteMap[instrument];
-        active = true;
+        activeNotes.push({
+          note: noteMap[instrument],
+          instrument,
+        });
       }
     }
+
+    const active = activeNotes.length > 0;
     steps.push({
       active,
-      note: active ? note : 0,
+      note: active ? activeNotes[0].note : 0,  // backward compat: first hit
+      notes: activeNotes,                         // polyphonic: all active instruments
       velocity: 0,
       timing: 0,
       chordNotes: [],
@@ -220,6 +224,24 @@ class PatternEngine {
     for (const track of ['drums', 'bass', 'synth']) {
       const trackVelocityCurve = applyMoodToVelocityCurve(baseCurve, effectiveMoods[track] || moodParams, seed + track.length * 100);
       nextPattern[track] = applyVelocityCurveToTrack(pattern[track], trackVelocityCurve);
+
+      // Apply velocity to polyphonic drum notes[] if present
+      if (track === 'drums' && nextPattern[track]?.steps) {
+        nextPattern[track] = {
+          ...nextPattern[track],
+          steps: nextPattern[track].steps.map((step, i) => {
+            if (!step.notes || step.notes.length === 0) return step;
+            const stepVel = trackVelocityCurve[i] || 80;
+            return {
+              ...step,
+              notes: step.notes.map(dn => ({
+                ...dn,
+                velocity: step.active ? stepVel : 0,
+              })),
+            };
+          }),
+        };
+      }
     }
     pattern = nextPattern;
 

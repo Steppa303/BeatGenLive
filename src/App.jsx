@@ -7,14 +7,17 @@ import TrackCard from './components/TrackCard'
 import TransportBar from './components/TransportBar'
 import SettingsPanel from './components/SettingsPanel'
 import PresetManager from './components/PresetManager'
+import CCAutomationPanel from './components/CCAutomationPanel'
 import useStore from './store/useStore'
 import PatternEngine from './engine/PatternEngine'
+import CCAutomationEngine from './engine/CCAutomationEngine'
 import MidiScheduler from './midi/MidiScheduler'
 import midiEngine from './midi/MidiEngine'
 import MidiClockParser from './midi/MidiClockParser'
 
 // Singleton instances
 const patternEngine = new PatternEngine()
+const ccEngine = new CCAutomationEngine()
 
 // Fallback pattern: simple 4-on-the-floor
 function generateFallbackPattern() {
@@ -89,6 +92,7 @@ const App = () => {
   const patternNonce = useStore(s => s.patternNonce)
   const trackParams = useStore(s => s.trackParams)
   const activeTab = useStore(s => s.activeTab)
+  const ccAutomation = useStore(s => s.ccAutomation)
   const setCurrentStep = useStore(s => s.setCurrentStep)
   const setActiveTab = useStore(s => s.setActiveTab)
 
@@ -116,6 +120,7 @@ const App = () => {
    */
   useEffect(() => {
     const scheduler = new MidiScheduler(midiEngine)
+    scheduler.setCCEngine(ccEngine)
 
     scheduler.onStep = (stepIdx) => {
       setCurrentStep(stepIdx)
@@ -195,6 +200,9 @@ const App = () => {
       const scheduler = schedulerRef.current
       if (!scheduler) return
 
+      // Reset CC automation phases on transport start
+      ccEngine.resetPhases()
+
       const resolvedGenres = resolveTrackGenres(state)
       const swingConfig = {
         mode: state.swingMode,
@@ -234,6 +242,9 @@ const App = () => {
       const state = useStore.getState()
       const scheduler = schedulerRef.current
       if (!scheduler) return
+
+      // Reset CC automation phases on transport continue
+      ccEngine.resetPhases()
 
       const resolvedGenres = resolveTrackGenres(state)
       const swingConfig = {
@@ -286,6 +297,7 @@ const App = () => {
     if (clockSource === 'midi') return
 
     if (isPlaying) {
+      ccEngine.resetPhases()
       const pattern = generatePattern()
       scheduler.start(pattern, bpm, tracks)
     } else {
@@ -312,6 +324,14 @@ const App = () => {
       scheduler.markDirty()
     }
   }, [patternDirty])
+
+  /**
+   * Sync ccAutomation store state → ccEngine instance
+   */
+  useEffect(() => {
+    ccEngine.setLFOs(ccAutomation.lfos)
+    ccEngine.enabled = ccAutomation.enabled
+  }, [ccAutomation.lfos, ccAutomation.enabled])
 
   /**
    * Real-time pattern update on parameter change
@@ -409,6 +429,8 @@ const App = () => {
     switch (activeTab) {
       case 'global':
         return <GlobalCard />
+      case 'cc':
+        return <CCAutomationPanel />
       case 'drums':
       case 'bass':
       case 'synth':

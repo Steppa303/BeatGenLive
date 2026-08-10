@@ -10,10 +10,13 @@ A real-time procedural beat generator that creates MIDI patterns on the fly and 
 
 - **Procedural Pattern Engine** — 6 genre templates mixed by weight, modified by 6 mood parameters
 - **Real-time MIDI Output** — Web MIDI API sends Note On/Off to external hardware
+- **CC Automation Engine** — 🆕 7 LFO waveforms (sine, square, triangle, saw, S&H, noise) with beat-sync or free-run
 - **3 Tracks** — Drums (Ch 10), Bass (Ch 8), Synth (Ch 3), each with Mute/Solo/Volume/Channel
+- **Dual-Mode Clock** — Internal timer or external MIDI Clock (sync to TR-8S, etc.)
 - **16-Step Sequencer Visualization** — LED-strip playback indicator per track
+- **Per-Track Controls** — Density, Complexity, Groove, Darkness, Weirdness, Octave, Drum Weights, Chord Mode
 - **Swing System** — Global or per-track swing with smooth animation
-- **Preset System** — Save/Load/Delete presets, Export/Import as JSON
+- **Preset System** — Save/Load/Delete presets, Export/Import as JSON (incl. CC Automation)
 - **3 Default Presets** — Techno Heavy, Chill House, Acid Madness
 - **Touch-Optimized** — 44px minimum touch targets, haptic feedback on knobs
 - **Responsive Layout** — Mobile-first, 2-column tablet, 3-column desktop
@@ -109,21 +112,23 @@ Each genre (Techno, House, Acid, Trance, D&B, Hip-Hop) contributes templates tha
 
 ```
 src/
-├── App.jsx                 # Main layout & MIDI wiring
+├── App.jsx                 # Main layout, MIDI wiring, CC Engine sync
 ├── index.css               # Global styles, glass effects, responsive
 ├── main.jsx                # Entry point
-├── store/useStore.js       # Zustand state management
+├── store/useStore.js       # Zustand state management (CC Automation included)
 ├── engine/                 # Pattern generation
 │   ├── PatternEngine.js    # Core orchestrator
 │   ├── GenreLibrary.js     # Genre templates
 │   ├── GenreMixer.js       # Weighted genre mixing
 │   ├── MoodProcessor.js    # Mood parameter effects
 │   ├── SwingProcessor.js   # Swing calculation
-│   └── VelocityCurves.js   # Genre-specific velocity
+│   ├── VelocityCurves.js   # Genre-specific velocity
+│   └── CCAutomationEngine.js  # 🆕 LFO engine: 7 waveforms, beat-sync
 ├── midi/                   # MIDI output
-│   ├── MidiEngine.js       # Web MIDI API wrapper
-│   ├── MidiMapper.js       # Pattern → MIDI events
-│   └── MidiScheduler.js    # Precise timing engine
+│   ├── MidiEngine.js       # Web MIDI API wrapper (incl. sendCC)
+│   ├── MidiMapper.js       # Pattern + CC-Events → MIDI events
+│   ├── MidiScheduler.js    # Dual-mode timing, CC scheduling
+│   └── MidiClockParser.js  # System-Realtime clock parser
 ├── components/             # UI components
 │   ├── Header.jsx
 │   ├── TransportBar.jsx
@@ -131,7 +136,7 @@ src/
 │   ├── MoodKnobs.jsx
 │   ├── Knob.jsx
 │   ├── TrackPanel.jsx
-│   ├── StepSequencer.jsx
+│   ├── CCAutomationPanel.jsx  # 🆕 LFO editor, waveform preview, target selection
 │   ├── SwingControl.jsx
 │   ├── PresetManager.jsx
 │   ├── SettingsPanel.jsx
@@ -147,10 +152,50 @@ src/
 
 ---
 
-## 📸 Screenshots
+## 🎛️ CC Automation (NEW)
 
-<!-- screenshot-placeholder-mobile -->
-<!-- screenshot-placeholder-desktop -->
+Automate any MIDI CC parameter (filter cutoff, resonance, volume, pan, etc.) with LFOs.
+
+### Quick Start
+
+1. Open the **🎛️ CC** tab (next to Synth)
+2. Toggle the **master switch** on (top-right)
+3. Click **+ Add LFO** to create your first LFO
+4. Select a **waveform** (∿ Sine, ⊓ Square, △ Tri, ◿ Saw, ◺ Rev, ? S&H, ~ Noise)
+5. Choose a **target CC**: Filter Cutoff (74), Resonance (71), Volume (7), Pan (10), etc.
+6. Set the **target channel** (default: Ch 3 = Synth)
+7. Adjust **depth** (modulation intensity) and **beat rate** or **free-run Hz**
+
+### Beat-Sync vs Free-Run
+- **Beat-Sync**: LFO cycles lock to the sequencer grid. Rates from 1/1 (1 bar) to 1/64 (fast). Perfect for rhythmic filter sweeps.
+- **Free-Run**: Independent Hz rate (0.1–10 Hz). Unsynced, organic modulation.
+
+### CC Targets
+| CC | Name | Typical Use |
+|----|------|-------------|
+| 74 | Filter Cutoff | Classic filter sweeps |
+| 71 | Resonance | Accent the filter |
+| 7 | Volume | Tremolo, pumping |
+| 10 | Pan | Auto-panning |
+| 1 | Mod Wheel | LFO → Mod |
+| 91 | Reverb | Ambient swells |
+
+---
+
+## 🕐 MIDI Clock Sync
+
+BeatGen can sync to external MIDI Clock from any master device (TR-8S, Elektron, DAW).
+
+### Setup
+1. ⚙️ Settings → Clock Source → **MIDI (External)**
+2. Select your master device as MIDI Input
+3. Press Play on your master → BeatGen follows automatically
+4. BPM is read from incoming MIDI Clock (displayed read-only)
+
+### Notes
+- Play/Stop buttons are disabled during external sync
+- CC Automation LFOs remain active during external sync
+- Patterns regenerate at bar boundaries automatically
 
 ---
 

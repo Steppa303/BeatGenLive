@@ -5,6 +5,7 @@ export const TAB_CONFIG = [
   { key: 'drums',  icon: '🥁', label: 'Drums',  color: '#ef4444' },
   { key: 'bass',   icon: '🎸', label: 'Bass',   color: '#3b82f6' },
   { key: 'synth',  icon: '🎹', label: 'Synth',  color: '#a855f7' },
+  { key: 'cc',     icon: '🎛️', label: 'CC',     color: '#c084fc' },
 ]
 
 const TrackTabs = ({ activeTab, onTabChange, tracks, trackGenreOverrides }) => {
@@ -15,7 +16,7 @@ const TrackTabs = ({ activeTab, onTabChange, tracks, trackGenreOverrides }) => {
         const track = tracks?.[key]
         const isMuted = track?.muted
         const isSolo = track?.solo
-        const isUnsynced = trackGenreOverrides && key !== 'global' && trackGenreOverrides[key] !== null
+        const isUnsynced = trackGenreOverrides && key !== 'global' && key !== 'cc' && trackGenreOverrides[key] !== null
 
         return (
           <motion.button

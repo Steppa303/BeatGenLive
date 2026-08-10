@@ -1,6 +1,6 @@
 # BeatGen — Handover & Deployment
 
-_Stand: 2026-08-09 22:03 CEST — Quick-Win-Phase (A1+A2+A3) abgeschlossen_
+_Stand: 2026-08-10 09:45 CEST — Phase A (Quick Wins) + Phase B (CC Automation Engine) abgeschlossen_
 
 ---
 
@@ -53,6 +53,255 @@ _Stand: 2026-08-09 22:03 CEST — Quick-Win-Phase (A1+A2+A3) abgeschlossen_
   - Externer Transport → `Ext Transport` (orange `#f59e0b`)
 
 ---
+
+## 🎛️ Phase B: CC Automation Engine (2026-08-09 ~22:14–22:35)
+
+**Build:** ✅ 0 Errors, `index-BsxQo2Z6.js` (435.74 KB unkomprimiert, 132.51 KB gzip)
+**Diff:** Phase A → Phase B: +13.21 KB unkomprimiert, +3.48 KB gzip
+
+### Architektur-Übersicht
+
+```
+┌─────────────────────────────────────────────────┐
+│              BeatGen App                         │
+│                                                   │
+│  ┌─────────────────┐   ┌─────────────────────┐  │
+│  │  PatternEngine  │   │  CCAutomationEngine  │  │
+│  │  generate()     │   │                      │  │
+│  └────────┬────────┘   │  LFO Pool             │  │
+│           │            │  ├─ sine              │  │
+│           ▼            │  ├─ square            │  │
+│  ┌─────────────────┐   │  ├─ triangle          │  │
+│  │   MidiMapper    │   │  ├─ sawtooth          │  │
+│  │  mapPattern()   │◄──│  ├─ reverseSaw        │  │
+│  │  + ccEvents[]   │   │  ├─ random (S&H)      │  │
+│  └────────┬────────┘   │  └─ noise (pseudo)    │  │
+│           │            │                      │  │
+│           ▼            │  Beat-Sync Rates     │  │
+│  ┌────────────────────┐│  1/1…4/1 + 1/32, 1/64│  │
+│  │   MidiScheduler   ││  Free-Run (Hz)       │  │
+│  │                    ││                      │  │
+│  │  _mapPattern()     ││  CC Presets:         │  │
+│  │  → ccEngine        ││  74=Filter 71=Res    │  │
+│  │  → pattern + CC    ││  7=Volume 10=Pan     │  │
+│  └────────┬───────────┘│  1=ModWheel etc.     │  │
+│           │            └──────────┬───────────┘  │
+│           ▼                       │              │
+│  ┌─────────────────────┐         │              │
+│  │    MidiEngine       │         │              │
+│  │  sendCC(ch,cc,val)  │◄────────┘              │
+│  │  (already existed)  │                        │
+│  └─────────────────────┘                        │
+└─────────────────────────────────────────────────┘
+```
+
+### B1 — CCAutomationEngine.js (262 lines, neu) ✅
+
+**Datei:** `src/engine/CCAutomationEngine.js`
+
+**Kern-Konzept:** Eigenständige Engine, die pro Step (0-15) CC-Werte für konfigurierte LFOs berechnet. Phasen-Akkumulation pro LFO (kontinuierlich über Steps) für saubere Wellenform-Übergänge.
+
+**7 Waveforms:**
+| Waveform | Funktion | Charakter |
+|----------|----------|-----------|
+| `sine` | `sin(phase × 2π)` | Sanft, klassisch |
+| `square` | `phase < 0.5 ? 1 : -1` | Hart, on/off |
+| `triangle` | Piecewise linear | Linear, symmetrisch |
+| `sawtooth` | `phase × 2 - 1` | Aufsteigend, aggressiv |
+| `reverseSaw` | `1 - phase × 2` | Absteigend |
+| `random` | `Math.random()` | Sample & Hold (neuer Wert pro Step) |
+| `noise` | Polynomial mixing | Deterministisch, reproduzierbar |
+
+**Beat-Sync Rate Tabelle (9 Raten):**
+| Rate | Cycles/Step | Bedeutung |
+|------|------------|-----------|
+| `1/1` | 1/16 | 1 Zyklus pro 16 Steps (1 Takt) |
+| `1/2` | 2/16 | 1 Zyklus pro 8 Steps |
+| `1/4` | 4/16 | 1 Zyklus pro 4 Steps (1 Beat) |
+| `1/8` | 8/16 | 1 Zyklus pro 2 Steps |
+| `1/16` | 1 | 1 Zyklus pro Step |
+| `1/32` | 2 | 2 Zyklen pro Step |
+| `1/64` | 4 | 4 Zyklen pro Step |
+| `2/1` | 1/32 | 1 Zyklus pro 2 Takte |
+| `4/1` | 1/64 | 1 Zyklus pro 4 Takte |
+
+**Free-Run Mode:** Rate in Hz × Step-Dauer = Phase-Increment. Unabhängig von Beat-Grid.
+
+**CC Value Mapping:**
+- Center = 64 (Mittelstellung)
+- Depth = Peak-to-Peak / 2 (0–127)
+- `value = clamp(64 + rawValue × depth/2, 0, 127)`
+
+**API:**
+```js
+const ccEngine = new CCAutomationEngine()
+// LFO-Management
+ccEngine.addLFO({ waveform:'sine', beatRate:'1/4', depth:40, targetCC:74, targetChannel:3 })
+ccEngine.removeLFO(id)
+ccEngine.updateLFO(id, { depth: 60 })
+ccEngine.setLFOs([...])  // Bulk-Replace (Preset-Load)
+ccEngine.getLFOs()       // Snapshot
+
+// Runtime
+ccEngine.enabled = true
+ccEngine.getCCEventsForStep(stepIdx, bpm)  // → [{ type:'cc', channel, cc, value }]
+ccEngine.getCCEventsForPattern(bpm)        // → 16-element 2D-Array
+ccEngine.resetPhases()                     // Transport Start/Stop
+```
+
+**Cache-Strategie:**
+- `_phases`: Map<lfoId, accumulatedPhase> — Phasen-Kontinuität über Steps
+- `_randomCache`: Map<lfoId:stepIdx, value> — S&H pro Step stabil (kein Re-Roll)
+- Random-Cache wird nach jedem Step geleert (Memory-Safety)
+
+### B2 — MidiMapper CC-Integration ✅
+
+**Datei:** `src/midi/MidiMapper.js` (114 lines, erweitert)
+
+**Änderung:** `mapPattern(pattern, tracks, bpm, ccEvents = [])` — neuer optionaler Parameter:
+```js
+// Bestehend (backward-compatible):
+mapper.mapPattern(pattern, tracks, bpm)
+
+// Mit CC Automation:
+mapper.mapPattern(pattern, tracks, bpm, ccEvents)
+```
+
+**Implementierung:**
+- CC-Events werden pro Step mit Note-Events gemerged
+- `ccEvents[stepIdx]` = Array von `{ type:'cc', channel, cc, value }`
+- `events.push(...ccEvents[stepIdx])` nach Note-On/Off Events
+- Default-Wert `ccEvents = []` → kein bestehender Code bricht
+
+### B3 — MidiScheduler CC-Support ✅
+
+**Datei:** `src/midi/MidiScheduler.js` (481 lines, erweitert)
+
+**Neue Methode:** `setCCEngine(ccEngine)` — injiziert CC Engine in den Scheduler
+
+**`_mapPattern()` (private):**
+- Prüft `this.ccEngine` auf Existenz + `enabled` + LFO-Count
+- Ruft `ccEngine.getCCEventsForPattern(bpm)` bei geladenem ccEngine
+- Reicht `ccEvents` an `mapper.mapPattern()` durch
+- Fallback: `ccEvents = []` wenn kein ccEngine
+
+**CC-Event-Scheduling:**
+- Internal Mode: CC-Events per `setTimeout` im Lookahead-Scheduler
+- External Mode: CC-Events SOFORT bei Clock-Puls über `_onExternalStep()`
+- `MidiEngine.sendCC(channel, cc, value)` existierte bereits — kein neuer MIDI-Code nötig
+
+### B4 — Store CC-Slices ✅
+
+**Datei:** `src/store/useStore.js` (428 lines, erweitert)
+
+**Neuer State-Slice:**
+```js
+ccAutomation: {
+  enabled: false,        // Master-Toggle
+  lfos: [],              // [{ id, waveform, rate, depth, phase, targetCC, targetChannel, syncMode, beatRate }]
+}
+```
+
+**Actions:**
+| Action | Funktion |
+|--------|----------|
+| `setCCAutomationEnabled(bool)` | Master Enable/Disable |
+| `addLFO(config)` | LFO hinzufügen (auto-generierte ID) |
+| `removeLFO(id)` | LFO entfernen |
+| `updateLFO(id, updates)` | Einzelne LFO-Parameter updaten |
+
+**Preset-Integration:**
+- `exportPreset()`: `ccAutomation` wird in Preset-JSON serialisiert (Deep Copy)
+- `loadPreset()`: Migration für alte Presets ohne `ccAutomation` → `{ enabled: false, lfos: [] }`
+
+### B5 — App.jsx Integration ✅
+
+**Datei:** `src/App.jsx` (490 lines, erweitert)
+
+**Globale ccEngine-Instanz:**
+```js
+import CCAutomationEngine from './engine/CCAutomationEngine'
+const ccEngine = new CCAutomationEngine()  // Singleton, außerhalb Component
+```
+
+**Scheduler-Bridge (Zeile ~123):**
+```js
+scheduler.setCCEngine(ccEngine)
+```
+Wird einmalig beim Scheduler-Init gesetzt.
+
+**Phase-Reset (3 Stellen):**
+- `onStart` → `ccEngine.resetPhases()` — LFOs starten von Phase 0
+- `onContinue` → `ccEngine.resetPhases()` — Nach Pause zurücksetzen
+- `onStop` → `ccEngine.resetPhases()` — Cleanup
+
+**Store→Engine Sync (useEffect, Zeile ~329-334):**
+```js
+useEffect(() => {
+  ccEngine.setLFOs(ccAutomation.lfos)
+  ccEngine.enabled = ccAutomation.enabled
+}, [ccAutomation.lfos, ccAutomation.enabled])
+```
+Store-Änderungen (UI) werden automatisch in die Engine synchronisiert.
+
+**Tab-Integration (Zeile ~433):**
+```jsx
+case 'cc': return <CCAutomationPanel />
+```
+Neuer Tab "🎛️ CC" in der Tab-Leiste, zwischen Synth und Settings.
+
+### B6 — CCAutomationPanel.jsx (387 lines, neu) ✅
+
+**Datei:** `src/components/CCAutomationPanel.jsx`
+
+**UI-Komponenten:**
+
+**Header:**
+- "🎛️ CC Automation" Titel
+- Master Enable/Disable Toggle (Framer Motion animated Switch)
+- Disabled-State: Muted text "CC Automation is disabled. Toggle to enable LFO modulation."
+
+**LFO-Editor Card (pro LFO):**
+- **Mini Waveform Canvas:** 72×32px Canvas mit Live-Wellenform-Preview (lila `#a855f7` / grau wenn disabled)
+- **Header:** "LFO 1", Waveform-Icon + Label, Channel-Badge (farblich)
+- **Remove Button:** ✕ in rot, oben rechts
+- **Waveform-Selector:** 7 Buttons mit Icons (∿ Sine, ⊓ Square, △ Tri, ◿ Saw, ◺ Rev, ? S&H, ~ Noise)
+- **Depth Slider:** 0–127, lila Akzent, Zahlen-Anzeige
+- **Rate/Beat-Rate:**
+  - Beat-Mode: Select-Dropdown (9 Raten mit Labels: "1 bar", "1/2", ..., "4 bars")
+  - Free-Mode: Slider 0.1–10 Hz (0.1 Steps)
+- **Sync-Mode Toggle:** "Beat" / "Free" Pill-Buttons mit animiertem Hintergrund
+- **Target CC:** Select-Dropdown (9 Presets: Filter Cutoff 74, Resonance 71, Volume 7, etc.)
+- **Target Channel:** 16 nummerierte Buttons (farbcodiert: rot=Ch10 Drums, blau=Ch8 Bass, lila=Ch3 Synth)
+- **Phase Offset:** Slider 0–360° (0.00–1.00)
+
+**Animationen:**
+- Cards: Framer Motion layout + spring enter/exit
+- Master Toggle: Spring-basierter Switch
+- Sync-Mode: Animierter Pill-Hintergrund
+- Remove: AnimatePresence popLayout
+
+**Disabled-State:** Alle LFO-Cards opacity-50 wenn Master-Toggle off
+
+**Add LFO Button:** Gestrichelte Border, hover → solid, "+ Add LFO"
+
+---
+
+## 📦 Build-Info
+
+| Build | Hash | Größe (gzip) | Diff |
+|-------|------|-------------|------|
+| 2026-08-09 22:33 | `index-BsxQo2Z6.js` | 132.51 KB | Phase B (CC Automation) |
+| 2026-08-09 21:53 | `index-Bblxd0Ea.js` | 129.03 KB | Phase A (Quick Wins) |
+| 2026-08-08 20:52 | `index-BbJsskEG.js` | 126.57 KB | Audit Fix |
+| 2026-08-08 20:28 | `index-Df_rOwN4.js` | 126.47 KB | Phase 5 |
+| 2026-08-08 19:44 | `index-Ce6s1V5h.js` | 123.93 KB | Clock Fix |
+| 2026-08-08 19:23 | `index-dQyMzEEL.js` | 123.94 KB | Phase 4 |
+| 2026-08-08 18:58 | `index-CLkH1mnk.js` | 388 KB | (Build-Explosion, fixed) |
+| 2026-08-08 18:20 | `index-BgmdDuJ4.js` | 121.66 KB | Phase 3 |
+| 2026-08-06 15:09 | `index-Cx8a4WeZ.js` | 121.68 KB | Baseline |
+
+JS-Bundle enthält React 19 + Framer Motion + Zustand + Pattern Engine + MIDI Engine + Clock Parser + CC Automation Engine (~435 KB unkomprimiert).
 
 ---
 
@@ -159,56 +408,6 @@ curl -sI https://beatgen.steppa.online/assets/index-*.js
 
 ---
 
-## 📦 Build-Info
-
-| Letzter Build | Hash | Größe (gzip) |
-|---|---|---|
-| 2026-08-09 21:53 | `index-Bblxd0Ea.js` | 129.03 KB |
-| 2026-08-08 20:52 | `index-BbJsskEG.js` | 126.57 KB |
-| 2026-08-08 20:28 | `index-Df_rOwN4.js` | 126.47 KB |
-| 2026-08-08 19:44 | `index-Ce6s1V5h.js` | 123.93 KB |
-| 2026-08-08 19:23 | `index-dQyMzEEL.js` | 123.94 KB |
-| 2026-08-08 18:58 | `index-CLkH1mnk.js` | 388 KB |
-| 2026-08-08 18:20 | `index-BgmdDuJ4.js` | 121.66 KB |
-| 2026-08-06 15:09 | `index-Cx8a4WeZ.js` | 121.68 KB |
-
-JS-Bundle enthält React 19 + Framer Motion + Zustand + Pattern Engine + MIDI Engine + Clock Parser (~415 KB unkomprimiert, +25 KB durch Feature Expansion).
-
----
-
-## 📁 Relevante Dateien
-
-| Datei | Zweck |
-|-------|-------|
-| `PLAN.md` | Vollständiger Projektplan (6 Phasen, Architektur, Design) |
-| `PLAN_FEATURE_EXPANSION.md` | Feature-Expansion Plan (✅ alle 5 Phasen umgesetzt) |
-| `PLAN_MIDI_FIXES.md` | Planung: WebMIDI-Permission + External-Clock-Sync |
-| `PLAN_REALTIME_FIXES.md` | Planung + Status: Echtzeit-Fixes + MIDI I/O Linking (✅ umgesetzt) |
-| `README.md` | Nutzer-Doku (Features, Setup, MIDI-Guide) |
-| `src/midi/MidiScheduler.js` | Dual-Mode Scheduler: internal/external clock, `loadPatternLive()`, Bar-End-Regeneration |
-| `src/midi/MidiEngine.js` | MIDI I/O: Output + Input Ports, `matchInputForOutput()`, Clock-Message-Routing |
-| `src/midi/MidiClockParser.js` | MIDI System-Realtime-Parser (0xF8/FA/FB/FC) + BPM-Ermittlung |
-| `src/midi/MidiMapper.js` | Pattern → MIDI-Events Konvertierung |
-| `src/store/useStore.js` | Zustand Store (Transport, Genres, Mood, Swing, MIDI, Clock, Track-Params, Mutations, Nonce) |
-| `src/engine/PatternEngine.js` | Core-Pipeline: Per-Track Generation, trackParams Override, chordMode, octave/range, drumWeights, nonce/mutation Seeds |
-| `src/engine/GenreMixer.js` | Weighted Random Mixing, `mixTrack()` pro Spur, `mixAll()` Convenience |
-| `src/App.jsx` | MIDI-Init, Clock-Parser, Scheduler-Bridge, Live-Update (50ms Debounce), handleMutateTrack/handleNextPattern |
-| `src/components/GenreWeights.jsx` | Scope-Selector (🌍🥁🎸🎹), unabhängige 0–100% Slider, "relative mix" |
-| `src/components/MoodKnobs.jsx` | "Global Mood (Master)" — 6 Knobs (Darkness, Energy, Complexity, Density, Groove, Weirdness) |
-| `src/components/TrackPanel.jsx` | Track-Header (Mute/Solo/🎲Mutate/🔄Next/Channel/Collapse) + Per-Track Parameter Panels |
-| `src/components/TrackParamKnobs.jsx` | 🆕 3-Knob-Row: Density, Complexity, Groove (Auto/Inherit Mode via Knob.jsx) |
-| `src/components/TrackParamSliders.jsx` | 🆕 Slider: Darkness, Weirdness, Octave (−2..+2) mit Auto/Inherit Mode |
-| `src/components/DrumMixPanel.jsx` | 🆕 Kick/Snare/Hihat/Clap/Perc Weight (0–200%) |
-| `src/components/NoteRangePanel.jsx` | 🆕 Range Low/High, Gate Time, Chord Mode (Off/2-Note/3-Note) |
-| `src/components/SettingsPanel.jsx` | Device-Select, Clock-Source-Toggle, MIDI I/O Linking Button |
-| `src/components/TransportBar.jsx` | Transport-Controls, EXT-Badge, Play-Button disabled bei externem Transport |
-| `src/components/Header.jsx` | Header mit MIDI-Status, EXT-Badge, Play-Button |
-| `src/components/PresetManager.jsx` | Presets (Save/Load/Delete/Import/Export), inkl. patternNonce + mutationCount |
-| `vite.config.js` | Base: `/`, kein Subfolder |
-| ~~`src/components/StepSequencer.jsx`~~ | 🗑️ Gelöscht (Phase 1) — durch TransportBar-LEDs + Track-Panels ersetzt |
-
----
-
 ## 🆕 Feature Expansion (2026-08-08, Phasen 1–5)
 
 ### Phase 1: StepSequencer entfernt ✅
@@ -303,8 +502,10 @@ JS-Bundle enthält React 19 + Framer Motion + Zustand + Pattern Engine + MIDI En
 2. **Mobile:** Web MIDI nur in Chrome/Samsung Internet mit USB-OTG MIDI-Interface
 3. **Firefox:** Web MIDI nicht unterstützt → Fallback "No MIDI" Badge
 4. **MIDI-Init ohne User-Gesture** — Manche Browser blocken `requestMIDIAccess()` ohne Klick. Dann erscheint "CONNECT MIDI" Button im Header (amber), der mit User-Gesture den Permission-Dialog triggert.
-5. **Chord Mode** — Sendet zusätzliche MIDI-Noten auf dem gleichen Channel via `chordNotes` Array pro Step. Velocity wird auf 70% der Root- Note skaliert. Bei monophonen Synths werden die Chord-Notes ignoriert (nur erste Note hörbar).
+5. **Chord Mode** — Sendet zusätzliche MIDI-Noten auf dem gleichen Channel via `chordNotes` Array pro Step. Velocity wird auf 70% der Root-Note skaliert. Bei monophonen Synths werden die Chord-Notes ignoriert (nur erste Note hörbar).
 6. **Drum-Weights > 100%** — ✅ Gefixt (Pattern Audit). Range 0–200%, >100% fügt Ghost-Hits hinzu (30% Chance pro zusätzlichem Prozentpunkt über 100).
+7. **CC Automation — Disabled by Default** — Kein Einfluss auf bestehende Funktionalität. CC-Events werden nur gesendet wenn Master-Toggle aktiviert + mindestens 1 LFO konfiguriert.
+8. **CC Automation — Phase Reset** — LFOs resetten bei Transport Start/Stop/Continue. Bei Free-Run-LFOs kann das zu hörbaren Sprüngen führen (gewollt: Transport-Reset = Alles zurück auf Anfang).
 
 ---
 
@@ -394,10 +595,15 @@ User (Browser) → BeatGen UI
                     │   ├─ DrumMixPanel (Kick/Snare/Hihat/Clap/Perc Weight) — Drums only
                     │   ├─ NoteRangePanel (Range Low/High, Note Length, Chord Mode) — Bass/Synth
                     │   └─ 🎲 Mutate / 🔄 Next Buttons
+                    ├─ CCAutomationPanel (🎛️ Tab: LFO-Editor, Waveform, Rate, Depth, CC-Presets)
+                    │   └─ Store → ccEngine Sync (useEffect, auto-update)
+                    ├─ CCAutomationEngine (7 Waveforms, Beat-Sync + Free-Run, Phase-Accumulation)
+                    │   └─ Per-Step: getCCEventsForStep() → [{ type:'cc', channel, cc, value }]
                     ├─ Pattern Engine (Per-Track Mix → Mood Override → Swing → Velocity)
                     │   └─ Seed: baseSeed + (nonce×104729) + (mutation×7919)
-                    ├─ MidiScheduler (Dual-Mode: Internal Timer / External Clock)
-                    ├─ MidiEngine (Web MIDI API: Output + Input Ports)
+                    ├─ MidiMapper (mapPattern: Notes + CC-Events merge)
+                    ├─ MidiScheduler (_mapPattern: ccEngine integration, Dual-Mode CC-Scheduling)
+                    ├─ MidiEngine (Web MIDI API: Output + Input Ports, sendCC())
                     └─ MidiClockParser (System-Realtime: Clock BPM + Transport)
                           ↓
                     MIDI Hardware (z.B. TR-8S)
@@ -409,6 +615,12 @@ Slider/Knob → Zustand Store → useEffect (50ms Debounce)
   → PatternEngine.generate(genres, mood, swing, bpm, trackGenres, mutationCount, patternNonce, trackParams)
   → Scheduler.loadPatternLive()
   → this.pattern überschrieben → nächster Step pickt neues Pattern
+
+CC Automation (paralleler Pfad, unabhängig vom Pattern):
+CCAutomationPanel UI → Store (lfos[], enabled) → useEffect Sync → ccEngine
+  → Scheduler._mapPattern() → ccEngine.getCCEventsForPattern(bpm)
+  → MidiMapper.mapPattern(pattern, tracks, bpm, ccEvents)
+  → Per-Step: Note Events + CC Events → MIDI Output
 ```
 
 **Datenfluss bei externem Transport (immer aktiv):**

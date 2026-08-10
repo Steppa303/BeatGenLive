@@ -15,9 +15,12 @@ class MidiMapper {
    * Map a full pattern to MIDI events for all 16 steps
    * @param {Object} pattern - { drums: { steps }, bass: { steps }, synth: { steps } }
    * @param {Object} tracks - { drums: { channel, muted, solo, volume }, bass: {...}, synth: {...} }
+   * @param {number} [bpm=120]
+   * @param {Array<Array>} [ccEvents=[]] - Optional CC events per step:
+   *   ccEvents[stepIdx] = [{ type:'cc', channel, cc, value }]
    * @returns {Array<Array>} - 16-element array, each element is an array of MIDI events
    */
-  mapPattern(pattern, tracks, bpm = 120) {
+  mapPattern(pattern, tracks, bpm = 120, ccEvents = []) {
     const allSteps = [];
     const hasSolo = Object.values(tracks).some(t => t.solo);
     const stepDuration = 60000 / (bpm || 120) / 4;
@@ -42,18 +45,29 @@ class MidiMapper {
           (velocity / 127) * (track.volume / 127) * 127
         )));
 
-        const notes = [
-          {
-            note: step.note,
-            velocity: scaleVelocity(step.velocity || 0),
-            gateMs: trackName === 'drums' ? stepDuration : step.gateTime,
-          },
-          ...(step.chordNotes || []).map((chord) => ({
-            note: chord.note,
-            velocity: scaleVelocity(chord.velocity || 0),
-            gateMs: trackName === 'drums' ? stepDuration : step.gateTime,
-          })),
-        ];
+        // For drums: use polyphonic notes[] if available, fallback to scalar note
+        const drumNotes = (trackName === 'drums' && step.notes && step.notes.length > 0)
+          ? step.notes.map(dn => ({
+              note: dn.note,
+              velocity: scaleVelocity((dn.velocity ?? step.velocity) || 0),
+              gateMs: stepDuration,
+            }))
+          : [];
+
+        const notes = trackName === 'drums' && drumNotes.length > 0
+          ? drumNotes
+          : [
+              {
+                note: step.note,
+                velocity: scaleVelocity(step.velocity || 0),
+                gateMs: trackName === 'drums' ? stepDuration : step.gateTime,
+              },
+              ...(step.chordNotes || []).map((chord) => ({
+                note: chord.note,
+                velocity: scaleVelocity(chord.velocity || 0),
+                gateMs: trackName === 'drums' ? stepDuration : step.gateTime,
+              })),
+            ];
 
         for (const entry of notes) {
           events.push({
@@ -76,6 +90,11 @@ class MidiMapper {
             track: trackName,
           });
         }
+      }
+
+      // Append CC automation events for this step (if any)
+      if (ccEvents[stepIdx] && ccEvents[stepIdx].length > 0) {
+        events.push(...ccEvents[stepIdx]);
       }
 
       allSteps.push(events);

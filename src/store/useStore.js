@@ -93,6 +93,24 @@ const useStore = create((set, get) => ({
     },
   },
 
+  // CC Automation
+  ccAutomation: {
+    enabled: false,
+    lfos: [
+      {
+        id: 'default-synth-filter',
+        waveform: 'sine',
+        rate: 0.5,
+        depth: 40,
+        phase: 0,
+        targetCC: 74,
+        targetChannel: 3,
+        syncMode: 'beat',
+        beatRate: '1/4',
+      },
+    ],
+  },
+
   // Presets
   presets: [],
   activePreset: null,
@@ -166,6 +184,48 @@ const useStore = create((set, get) => ({
     trackParams: {
       ...state.trackParams,
       [track]: { ...state.trackParams[track], [param]: null },
+    },
+    patternDirty: true,
+  })),
+
+  // ─── Actions — CC Automation ───
+  setCCAutomationEnabled: (enabled) => set(state => ({
+    ccAutomation: { ...state.ccAutomation, enabled },
+    patternDirty: true,
+  })),
+  addLFO: (config) => {
+    const id = config.id || (Date.now().toString(36) + Math.random().toString(36).slice(2, 7));
+    set(state => ({
+      ccAutomation: {
+        ...state.ccAutomation,
+        lfos: [...state.ccAutomation.lfos, {
+          id,
+          waveform: 'sine',
+          rate: 0.5,
+          depth: 40,
+          phase: 0,
+          targetCC: 74,
+          targetChannel: 3,
+          syncMode: 'beat',
+          beatRate: '1/4',
+          ...config,
+        }],
+      },
+      patternDirty: true,
+    }));
+    return id;
+  },
+  removeLFO: (id) => set(state => ({
+    ccAutomation: {
+      ...state.ccAutomation,
+      lfos: state.ccAutomation.lfos.filter(l => l.id !== id),
+    },
+    patternDirty: true,
+  })),
+  updateLFO: (id, updates) => set(state => ({
+    ccAutomation: {
+      ...state.ccAutomation,
+      lfos: state.ccAutomation.lfos.map(l => l.id === id ? { ...l, ...updates } : l),
     },
     patternDirty: true,
   })),
@@ -253,6 +313,10 @@ const useStore = create((set, get) => ({
       patternNonce: state.patternNonce,
       mutationCount: { ...state.mutationCount },
       trackParams: JSON.parse(JSON.stringify(state.trackParams)),
+      ccAutomation: state.ccAutomation ? {
+        enabled: state.ccAutomation.enabled,
+        lfos: state.ccAutomation.lfos.map(l => ({ ...l })),
+      } : { enabled: false, lfos: [] },
     }
     const presets = [...state.presets, preset]
     const { saved } = PresetStore.save(presets)
@@ -321,6 +385,21 @@ const useStore = create((set, get) => ({
       bpm: preset.bpm ?? 120,
       patternNonce: preset.patternNonce || 0,
       mutationCount: preset.mutationCount ? { ...preset.mutationCount } : { drums: 0, bass: 0, synth: 0 },
+      // CC Automation (with migration for old presets without ccAutomation)
+      ccAutomation: preset.ccAutomation || {
+        enabled: false,
+        lfos: [{
+          id: 'default-synth-filter',
+          waveform: 'sine',
+          rate: 0.5,
+          depth: 40,
+          phase: 0,
+          targetCC: 74,
+          targetChannel: 3,
+          syncMode: 'beat',
+          beatRate: '1/4',
+        }],
+      },
       trackParams,
       activePreset: id,
       patternDirty: true,

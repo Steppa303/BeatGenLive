@@ -66,12 +66,36 @@ class MidiScheduler {
   }
 
   /**
+   * Store reference to CCAutomationEngine (optional, set externally)
+   */
+  setCCEngine(ccEngine) {
+    this.ccEngine = ccEngine;
+  }
+
+  /**
    * Calculate step duration from BPM
    * @param {number} bpm
    * @returns {number} ms per 16th note
    */
   _calcStepDuration(bpm) {
     return 60000 / bpm / 4;
+  }
+
+  /**
+   * Map a pattern with optional CC automation events.
+   * Uses ccEngine if available, otherwise maps without CC events.
+   * @param {Object} pattern - Raw pattern
+   * @param {Object} tracks - Track config
+   * @param {number} [bpm] - Current BPM (defaults to this.bpm)
+   * @returns {Array<Array>} Mapped 16-step event arrays
+   */
+  _mapPattern(pattern, tracks, bpm) {
+    const effectiveBpm = bpm ?? this.bpm;
+    let ccEvents = [];
+    if (this.ccEngine && this.ccEngine.enabled && this.ccEngine.lfos && this.ccEngine.lfos.length > 0) {
+      ccEvents = this.ccEngine.getCCEventsForPattern(effectiveBpm);
+    }
+    return this.mapper.mapPattern(pattern, tracks, effectiveBpm, ccEvents);
   }
 
   /**
@@ -91,7 +115,7 @@ class MidiScheduler {
     this.stepDuration = this._calcStepDuration(bpm);
 
     // Map pattern to MIDI events
-    this.pattern = this.mapper.mapPattern(pattern, tracks, bpm);
+    this.pattern = this._mapPattern(pattern, tracks, bpm);
 
     // Reset state
     this.currentStep = 0;
@@ -130,7 +154,7 @@ class MidiScheduler {
     this._isExternalClockRunning = true;
     this.tracks = tracks;
     this.rawPattern = pattern;
-    this.pattern = this.mapper.mapPattern(pattern, tracks, this.bpm);
+    this.pattern = this._mapPattern(pattern, tracks, this.bpm);
     this.currentStep = 0;
     this.nextStepIndex = 0;
     this.barCount = 0;
@@ -163,7 +187,7 @@ class MidiScheduler {
         const newPattern = this.onPatternRequest();
         if (newPattern) {
           this.rawPattern = newPattern;
-          this.pattern = this.mapper.mapPattern(newPattern, this.tracks, this.bpm);
+          this.pattern = this._mapPattern(newPattern, this.tracks, this.bpm);
           this.patternDirty = false;
         }
       }
@@ -181,7 +205,10 @@ class MidiScheduler {
 
     const events = this.pattern[stepIdx];
     for (const event of events) {
-      if (event.type === 'noteOn') {
+      if (event.type === 'cc') {
+        // Send CC immediately (external clock mode)
+        this.midiEngine.sendCC(event.channel, event.cc, event.value);
+      } else if (event.type === 'noteOn') {
         const key = `${event.channel}:${event.note}`;
         // Cancel previous note on same key
         this._cancelNote(key);
@@ -275,7 +302,7 @@ class MidiScheduler {
    */
   loadPattern(pattern) {
     this.rawPattern = pattern;
-    this.pattern = this.mapper.mapPattern(pattern, this.tracks);
+    this.pattern = this._mapPattern(pattern, this.tracks);
     this.patternDirty = false;
   }
 
@@ -291,7 +318,7 @@ class MidiScheduler {
     this.rawPattern = pattern;
     this.tracks = tracks;
     // Map immediately — will be picked up by _scheduleSteps lookahead
-    this.pattern = this.mapper.mapPattern(pattern, tracks, this.bpm);
+    this.pattern = this._mapPattern(pattern, tracks, this.bpm);
     this.patternDirty = false;
   }
 
@@ -324,7 +351,7 @@ class MidiScheduler {
           const newPattern = this.onPatternRequest();
           if (newPattern) {
             this.rawPattern = newPattern;
-          this.pattern = this.mapper.mapPattern(newPattern, this.tracks, this.bpm);
+          this.pattern = this._mapPattern(newPattern, this.tracks, this.bpm);
             this.patternDirty = false;
           }
         }
@@ -377,6 +404,11 @@ class MidiScheduler {
           note: event.note,
           track: event.track,
         });
+      } else if (event.type === 'cc') {
+        // Schedule CC event (lightweight, no note-off needed)
+        setTimeout(() => {
+          this.midiEngine.sendCC(event.channel, event.cc, event.value);
+        }, delay);
       }
     }
 
