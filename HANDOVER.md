@@ -1,6 +1,6 @@
 # BeatGen — Handover & Deployment
 
-_Stand: 2026-08-10 09:45 CEST — Phase A (Quick Wins) + Phase B (CC Automation Engine) abgeschlossen_
+_Stand: 2026-08-10 10:58 CEST — Phase C (Engine V2: Poly-Drums, Mood-Neutralität, Velocity-Fix, QoL) abgeschlossen_
 
 ---
 
@@ -287,10 +287,120 @@ Neuer Tab "🎛️ CC" in der Tab-Leiste, zwischen Synth und Settings.
 
 ---
 
+## 🎯 Phase C: Engine V2 (2026-08-10 ~10:14–10:31)
+
+**Plan-Referenz:** `PLAN_ENGINE_V2.md`
+**Build:** ✅ 0 Errors
+**Diff:** Phase B → Phase C: 18 Dateien, +2056/−145 Lines
+
+### Phase C1: Polyphone Drum-Steps + Priority-Fix
+
+**Root Cause:** `buildDrumSteps()` iterierte alle 11 Instrumente OHNE `break` → Kick wurde von CHH überschrieben. Techno Step 0 = nur Hihat statt Kick+CHH.
+
+**Änderungen:**
+
+#### `PatternEngine.js` — `buildDrumSteps()` komplett umgebaut
+- **Vorher:** Priority-Loop ohne break → letztes Instrument gewinnt
+- **Nachher:** Alle aktiven Instrumente pro Step in `step.notes[]` Array gesammelt
+  ```js
+  step.notes = [
+    { note: 36, instrument: 'kick', velocity: 110 },
+    { note: 42, instrument: 'chh', velocity: 100 },
+  ]
+  ```
+- `step.note` = erstes aktives Instrument (Abwärtskompatibilität)
+- `step.active = true` wenn IRGENDEIN Instrument aktiv
+- Velocity wird auf ALLE polyphonen Drum-Notes angewandt (per `notes_velocity`)
+
+#### `MidiMapper.js` — Polyphone Drum-Events
+- Drums: Nutzt `step.notes[]` wenn vorhanden, Fallback auf `step.note` scalar
+- `drumNotes.map()` → pro Drum-Instrument ein NoteOn/NoteOff-Event-Paar
+- Velocity pro Drum-Instrument aus `dn.velocity ?? step.velocity`
+
+#### `MidiScheduler.js` — Unverändert
+- `_scheduleStep()` und `_fireStepEvents()` iterieren bereits über ALLE Events pro Step
+- Polyphone Drums = mehrere Note-Events im selben Step → korrekt gescheduled
+
+**Ergebnis:** Techno 100% → Kick + CHH + Ride + Crash gleichzeitig auf Step 0 hörbar, Hihat auf Offbeats solo.
+
+### Phase C2: Mood-Neutralität (50 = kein Effekt)
+
+**Root Cause:** Mood-Regler auf 50 (Default-Mittelstellung) veränderten Velocity, fügten Jitter hinzu, mutierten Notes. 50 war kein echtes "Neutral".
+
+**Neue Hilfsfunktion `moodFactor()` in `MoodProcessor.js`:**
+```js
+export function moodFactor(value, neutralMin=40, neutralMax=60) {
+  if (value >= neutralMin && value <= neutralMax) return 0;
+  if (value < neutralMin) return (neutralMin - value) / neutralMin;
+  return (value - neutralMax) / (100 - neutralMax);
+}
+```
+
+**Änderungen pro Mood-Funktion:**
+
+| Funktion | Neutralzone | Effekt bei Faktor=0 |
+|----------|-------------|---------------------|
+| `applyDensity()` | 35–65 | Kein Thin-Out, keine Ghost-Hits |
+| `applyComplexity()` | 40–60 | Keine Ghost-Snares, keine Offbeat-Kicks, keine CHH-Variationen |
+| `applyGroove()` | 45–55 | Keine Timing-Offsets (±0ms Jitter) |
+| `applyWeirdness()` | 40–60 | Keine Drum-Flips, keine Note-Mutationen |
+
+**Energy** und **Darkness** waren bereits gut (nur Extreme aktiv) — unverändert.
+
+**Ergebnis:** Techno 100%, alle Moods auf 50 → Pattern ist 100% deterministisch, kein Jitter, keine Mutationen, pure Genre-Templates.
+
+### Phase C3: Velocity-Verbesserung
+
+**Root Cause 1:** `applyMoodToVelocityCurve()` wurde IMMER aufgerufen — selbst bei Single-Genre 100% Techno mit allen Moods auf 50. Velocity wurde gedämpft und verrauscht.
+
+**Root Cause 2:** `applyMoodToVelocityCurve()` nutzte `mood.energy / 100` direkt — Wert bei 50 = Faktor 0.5, nicht 0.
+
+**Änderungen:**
+
+#### `PatternEngine.generate()` — Single-Genre Detection
+```js
+const activeGenres = Object.entries(genreWeights).filter(([, w]) => w > 0);
+const isSingleGenre = activeGenres.length === 1 && activeGenres[0][1] > 0;
+
+if (isSingleGenre) {
+  // Pure genre velocity curve — no mood modification
+  trackVelocityCurve = GenreLibrary[singleGenreKey]?.velocityCurve;
+} else {
+  trackVelocityCurve = applyMoodToVelocityCurve(baseCurve, mood, seed);
+}
+```
+
+#### `VelocityCurves.js` — `applyMoodToVelocityCurve()` mit `moodFactor()`
+- `energyFactor`, `complexityFactor`, `darknessFactor` via `moodFactor()` (40–60 Neutralzone)
+- Energy-Skalierung nur wenn `energyFactor !== 0`
+- Complexity-Jitter nur wenn `complexityFactor !== 0`
+- Darkness-Dämpfung nur wenn `darknessFactor !== 0`
+
+**Ergebnis:** Techno 100% → Velocity exakt `[110,0,85,0,...]` aus GenreLibrary. Kein Dämpfen, kein Jitter.
+
+### Phase C4: Quality of Life
+
+#### `Knob.jsx` — Aktiver Mood-Indikator
+- `isActive = value !== defaultValue && !inherited`
+- Subtle Glow-Ring (`isActive && <div className="... ring-2 ring-purple-500/50 ...">`) um den Knob
+- **Nur visuell** — keine Funktionsänderung am Knob-Wert
+
+#### `GenreLibrary.js` — `GENRE_DEFAULTS` Export
+- Pro Genre (6) × Track (3) = 18 Parameter-Sets
+- Enthält: density, complexity, groove, darkness, weirdness + track-spezifische (octave, drumWeights, chordMode, ...)
+
+#### `TrackCard.jsx` — Reset-to-Genre-Button
+- Button "↺ techno" (Genre-Name dynamisch) im Parameters-Header
+- Nur sichtbar wenn dominantes Genre >50% Weight
+- Klick → `setTrackParam()` für alle genre-typischen Defaults
+
+---
+
 ## 📦 Build-Info
 
 | Build | Hash | Größe (gzip) | Diff |
 |-------|------|-------------|------|
+| 2026-08-10 10:31 | `index-Dqr33eKU.js` | 440 KB (unkomp) | Phase C (Engine V2) |
 | 2026-08-09 22:33 | `index-BsxQo2Z6.js` | 132.51 KB | Phase B (CC Automation) |
 | 2026-08-09 21:53 | `index-Bblxd0Ea.js` | 129.03 KB | Phase A (Quick Wins) |
 | 2026-08-08 20:52 | `index-BbJsskEG.js` | 126.57 KB | Audit Fix |
@@ -506,6 +616,9 @@ curl -sI https://beatgen.steppa.online/assets/index-*.js
 6. **Drum-Weights > 100%** — ✅ Gefixt (Pattern Audit). Range 0–200%, >100% fügt Ghost-Hits hinzu (30% Chance pro zusätzlichem Prozentpunkt über 100).
 7. **CC Automation — Disabled by Default** — Kein Einfluss auf bestehende Funktionalität. CC-Events werden nur gesendet wenn Master-Toggle aktiviert + mindestens 1 LFO konfiguriert.
 8. **CC Automation — Phase Reset** — LFOs resetten bei Transport Start/Stop/Continue. Bei Free-Run-LFOs kann das zu hörbaren Sprüngen führen (gewollt: Transport-Reset = Alles zurück auf Anfang).
+9. **Polyphone Drums — Velocity pro Instrument** — `step.notes[].velocity` wird von `trackVelocityCurve[i]` abgeleitet (gemeinsame Velocity pro Step). Einzelne Drum-Instrumente können keine individuelle Velocity haben (z.B. Kick=127, CHH=90). Die Velocity-Curve wird auf ALLE Drums eines Steps gleich angewandt.
+10. **Mood-Neutralität** — Bei exakt 50 sind alle Mood-Effekte inaktiv. Das betrifft auch Complexity-Extras wie Ghost-Snares. Wenn Complexity=50 → KEINE Ghost-Snares (vor Engine V2 gab es welche). Ist by Design, nicht Bug.
+11. **Single-Genre Velocity** — Nur ein Genre aktiv + Moods auf 50 → Template-Velocity 1:1, kein Jitter, keine Dämpfung. Bei Multi-Genre-Blend wird `moodFactor()` trotzdem angewendet (auch bei Moods=50).
 
 ---
 
