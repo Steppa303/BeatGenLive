@@ -6,6 +6,8 @@ import TrackParamSliders from './TrackParamSliders'
 import DrumMixPanel from './DrumMixPanel'
 import NoteRangePanel from './NoteRangePanel'
 import GenreSliders from './GenreSliders'
+import { GENRE_DEFAULTS } from '../engine/GenreLibrary'
+import { getDominantGenre } from '../engine/GenreMixer'
 
 const TRACK_CONFIG = {
   drums: { label: 'Drums', icon: '🥁', color: '#ef4444' },
@@ -31,6 +33,21 @@ const TrackCard = ({ track, onMutateTrack, onNextPattern }) => {
 
   const isSynced = trackGenreOverrides[track] === null
   const overrideValues = trackGenreOverrides[track]
+
+  // Determine dominant genre for reset-to-default
+  const effectiveWeights = overrideValues || genres
+  const dominantGenre = getDominantGenre(effectiveWeights)
+  const dominantWeight = effectiveWeights[dominantGenre] || 0
+  const showGenreReset = dominantWeight > 50 && GENRE_DEFAULTS[dominantGenre]
+
+  const handleResetToGenre = () => {
+    const defaults = GENRE_DEFAULTS[dominantGenre]?.[track];
+    if (!defaults) return;
+    // Apply all genre defaults as track param overrides
+    for (const [key, value] of Object.entries(defaults)) {
+      setTrackParam(track, key, value);
+    }
+  };
 
   const handleParamChange = (param, value) => {
     setTrackParam(track, param, value)
@@ -163,6 +180,19 @@ const TrackCard = ({ track, onMutateTrack, onNextPattern }) => {
       >
         <h2 className="text-sm font-semibold uppercase tracking-wider text-muted mb-1 flex items-center gap-2">
           <span>🎛️</span> Parameters
+          {/* Reset to Genre Default */}
+          {showGenreReset && (
+            <motion.button
+              whileTap={{ scale: 0.92 }}
+              onClick={handleResetToGenre}
+              className="ml-auto px-3 py-1 rounded-full text-[10px] font-semibold uppercase tracking-wider
+                bg-white/5 hover:bg-white/10 border border-white/10 hover:border-white/20
+                text-zinc-400 hover:text-white transition-all"
+              title={`Reset to ${dominantGenre} defaults`}
+            >
+              ↺ {dominantGenre}
+            </motion.button>
+          )}
         </h2>
 
         {/* Knobs: Density, Complexity, Groove (all tracks) */}

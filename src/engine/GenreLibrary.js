@@ -186,4 +186,65 @@ const GenreLibrary = {
   },
 };
 
+/**
+ * Genre-typical default parameters per track.
+ * Used by the "Reset to Genre Default" button.
+ */
+export const GENRE_DEFAULTS = {
+  techno: {
+    drums: { density: 55, complexity: 40, groove: 45, darkness: 55, weirdness: 35,
+      kickWeight: 110, snareWeight: 80, loTomWeight: 80, midTomWeight: 60, hiTomWeight: 40,
+      rimWeight: 50, clapWeight: 60, chhWeight: 110, ohhWeight: 50, crashWeight: 20, rideWeight: 40 },
+    bass: { density: 50, complexity: 35, groove: 45, darkness: 55, weirdness: 35,
+      octave: -1, rangeLow: 28, rangeHigh: 48, noteLength: 65, chordMode: 'off' },
+    synth: { density: 45, complexity: 40, groove: 45, darkness: 55, weirdness: 40,
+      octave: 0, rangeLow: 48, rangeHigh: 84, noteLength: 55, chordMode: 'off' },
+  },
+  house: {
+    drums: { density: 55, complexity: 35, groove: 55, darkness: 40, weirdness: 30,
+      kickWeight: 110, snareWeight: 70, loTomWeight: 60, midTomWeight: 50, hiTomWeight: 30,
+      rimWeight: 60, clapWeight: 110, chhWeight: 110, ohhWeight: 50, crashWeight: 20, rideWeight: 30 },
+    bass: { density: 50, complexity: 35, groove: 55, darkness: 40, weirdness: 30,
+      octave: -1, rangeLow: 30, rangeHigh: 52, noteLength: 70, chordMode: 'off' },
+    synth: { density: 45, complexity: 40, groove: 55, darkness: 40, weirdness: 35,
+      octave: 0, rangeLow: 48, rangeHigh: 80, noteLength: 60, chordMode: 'triad' },
+  },
+  acid: {
+    drums: { density: 50, complexity: 50, groove: 50, darkness: 50, weirdness: 50,
+      kickWeight: 110, snareWeight: 60, loTomWeight: 50, midTomWeight: 40, hiTomWeight: 30,
+      rimWeight: 50, clapWeight: 70, chhWeight: 100, ohhWeight: 40, crashWeight: 30, rideWeight: 20 },
+    bass: { density: 55, complexity: 60, groove: 50, darkness: 50, weirdness: 55,
+      octave: -2, rangeLow: 24, rangeHigh: 60, noteLength: 90, chordMode: 'off' },
+    synth: { density: 45, complexity: 50, groove: 50, darkness: 50, weirdness: 50,
+      octave: 0, rangeLow: 48, rangeHigh: 84, noteLength: 50, chordMode: 'off' },
+  },
+  trance: {
+    drums: { density: 50, complexity: 45, groove: 50, darkness: 40, weirdness: 35,
+      kickWeight: 110, snareWeight: 60, loTomWeight: 50, midTomWeight: 40, hiTomWeight: 30,
+      rimWeight: 50, clapWeight: 80, chhWeight: 100, ohhWeight: 70, crashWeight: 40, rideWeight: 30 },
+    bass: { density: 50, complexity: 45, groove: 50, darkness: 40, weirdness: 35,
+      octave: -1, rangeLow: 28, rangeHigh: 52, noteLength: 75, chordMode: 'off' },
+    synth: { density: 50, complexity: 50, groove: 50, darkness: 40, weirdness: 35,
+      octave: 0, rangeLow: 52, rangeHigh: 88, noteLength: 65, chordMode: 'triad' },
+  },
+  dnb: {
+    drums: { density: 65, complexity: 60, groove: 40, darkness: 60, weirdness: 40,
+      kickWeight: 110, snareWeight: 110, loTomWeight: 60, midTomWeight: 60, hiTomWeight: 50,
+      rimWeight: 40, clapWeight: 50, chhWeight: 100, ohhWeight: 60, crashWeight: 50, rideWeight: 20 },
+    bass: { density: 55, complexity: 55, groove: 40, darkness: 60, weirdness: 40,
+      octave: -1, rangeLow: 24, rangeHigh: 52, noteLength: 60, chordMode: 'off' },
+    synth: { density: 50, complexity: 55, groove: 40, darkness: 60, weirdness: 45,
+      octave: 0, rangeLow: 48, rangeHigh: 84, noteLength: 50, chordMode: 'triad' },
+  },
+  hiphop: {
+    drums: { density: 50, complexity: 35, groove: 65, darkness: 55, weirdness: 30,
+      kickWeight: 110, snareWeight: 110, loTomWeight: 50, midTomWeight: 30, hiTomWeight: 20,
+      rimWeight: 60, clapWeight: 80, chhWeight: 100, ohhWeight: 40, crashWeight: 15, rideWeight: 20 },
+    bass: { density: 45, complexity: 30, groove: 65, darkness: 55, weirdness: 25,
+      octave: -1, rangeLow: 24, rangeHigh: 48, noteLength: 70, chordMode: 'off' },
+    synth: { density: 40, complexity: 35, groove: 65, darkness: 55, weirdness: 30,
+      octave: 0, rangeLow: 48, rangeHigh: 80, noteLength: 55, chordMode: 'off' },
+  },
+};
+
 export default GenreLibrary;

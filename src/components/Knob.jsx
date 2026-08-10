@@ -22,6 +22,9 @@ const Knob = ({
 }) => {
   const [isDragging, setIsDragging] = useState(false)
   const [showGlow, setShowGlow] = useState(false)
+
+  // Active indicator: subtle glow when value deviates from default
+  const isActive = value !== defaultValue && !inherited;
   const dragRef = useRef({ startY: 0, startValue: 0 })
   const longPressRef = useRef(null)
   const containerRef = useRef(null)
@@ -133,6 +136,18 @@ const Knob = ({
             transition: 'filter 0.2s ease',
           }}
         >
+          {/* Active indicator ring — subtle glow when value ≠ default */}
+          {isActive && (
+            <circle
+              cx={cx}
+              cy={cy}
+              r={radius + 3}
+              fill="none"
+              stroke={color}
+              strokeWidth={1.5}
+              opacity={0.25}
+            />
+          )}
           {/* Background track */}
           <circle
             cx={cx}
